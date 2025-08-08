@@ -247,6 +247,9 @@ export type Database = {
           file_type: string
           filename: string
           id: string
+          llm_validation_details: Json | null
+          llm_validation_score: number | null
+          llm_validation_status: string | null
           mime_type: string | null
           related_record_id: string | null
           storage_path: string
@@ -260,6 +263,9 @@ export type Database = {
           file_type: string
           filename: string
           id?: string
+          llm_validation_details?: Json | null
+          llm_validation_score?: number | null
+          llm_validation_status?: string | null
           mime_type?: string | null
           related_record_id?: string | null
           storage_path: string
@@ -273,6 +279,9 @@ export type Database = {
           file_type?: string
           filename?: string
           id?: string
+          llm_validation_details?: Json | null
+          llm_validation_score?: number | null
+          llm_validation_status?: string | null
           mime_type?: string | null
           related_record_id?: string | null
           storage_path?: string

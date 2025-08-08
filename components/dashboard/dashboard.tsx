@@ -7,12 +7,14 @@ import { Badge } from '@/components/ui/badge';
 import { Upload, FileText, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
 import { UploadManager } from '@/components/file-upload/upload-manager';
 import { OCRProcessor } from '@/components/ocr/ocr-processor';
+import { LLMValidator } from '@/components/llm/llm-validator';
 import { useState } from 'react';
 
 export default function Dashboard() {
   const { user, signOut } = useAuth();
   const [recentUploads, setRecentUploads] = useState<any[]>([]);
   const [ocrResults, setOcrResults] = useState<any[]>([]);
+  const [llmResults, setLlmResults] = useState<any[]>([]);
 
   // ファイルアップロード完了時のコールバック
   const handleUploadComplete = (results: any[]) => {
@@ -24,6 +26,19 @@ export default function Dashboard() {
   const handleOCRComplete = (results: any[]) => {
     console.log('OCR completed:', results);
     setOcrResults(results);
+    // OCR完了後、アップロード済みファイルのデータを更新
+    setRecentUploads(prev => 
+      prev.map(file => {
+        const ocrResult = results.find(r => r.file_id === file.id);
+        return ocrResult ? { ...file, ...ocrResult } : file;
+      })
+    );
+  };
+
+  // LLM検証完了時のコールバック
+  const handleLLMComplete = (results: any[]) => {
+    console.log('LLM validation completed:', results);
+    setLlmResults(results);
   };
 
   return (
@@ -110,6 +125,16 @@ export default function Dashboard() {
               <OCRProcessor
                 uploadedFiles={recentUploads}
                 onProcessingComplete={handleOCRComplete}
+              />
+            </div>
+          )}
+
+          {/* LLM検証セクション */}
+          {ocrResults.length > 0 && (
+            <div className="mb-4">
+              <LLMValidator
+                uploadedFiles={recentUploads}
+                onValidationComplete={handleLLMComplete}
               />
             </div>
           )}
