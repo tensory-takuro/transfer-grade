@@ -53,10 +53,17 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
   // 個別ファイル処理
   const processFile = useCallback(async (fileId: string): Promise<OCRProcessingResult | null> => {
     try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証トークンが必要です');
+      }
+
       const response = await fetch('/api/ocr/extract', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ file_id: fileId }),
       });
@@ -78,10 +85,17 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
   // バッチ処理
   const processBatch = useCallback(async (fileIds: string[]): Promise<OCRProcessingResult[]> => {
     try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証トークンが必要です');
+      }
+
       const response = await fetch('/api/ocr/extract', {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({ file_ids: fileIds }),
       });

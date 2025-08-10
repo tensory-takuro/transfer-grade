@@ -170,16 +170,16 @@ JSON以外は出力しないでください。
       isValid: false,
       overallScore: 0.0,
       validationDetails: {
-        dimensionalInspection: { status: 'info', score: 0.0, message: 'LLM検証エラーのため未検証' },
-        nonDestructiveInspection: { status: 'info', score: 0.0, message: 'LLM検証エラーのため未検証' },
-        appearanceInspection: { status: 'info', score: 0.0, message: 'LLM検証エラーのため未検証' },
-        colorToneInspection: { status: 'info', score: 0.0, message: 'LLM検証エラーのため未検証' },
-        containerNumberValidation: { status: 'info', score: 0.0, message: 'LLM検証エラーのため未検証' },
-        specificationCompliance: { status: 'info', score: 0.0, message: 'LLM検証エラーのため未検証' },
+        dimensionalInspection: { status: 'info' as const, score: 0.0, message: 'LLM検証エラーのため未検証' },
+        nonDestructiveInspection: { status: 'info' as const, score: 0.0, message: 'LLM検証エラーのため未検証' },
+        appearanceInspection: { status: 'info' as const, score: 0.0, message: 'LLM検証エラーのため未検証' },
+        colorToneInspection: { status: 'info' as const, score: 0.0, message: 'LLM検証エラーのため未検証' },
+        containerNumberValidation: { status: 'info' as const, score: 0.0, message: 'LLM検証エラーのため未検証' },
+        specificationCompliance: { status: 'info' as const, score: 0.0, message: 'LLM検証エラーのため未検証' },
       },
       recommendations: [],
       criticalIssues: ['LLM検証処理でエラーが発生しました'],
-      passFailJudgment: 'requires_review',
+      passFailJudgment: 'requires_review' as const,
     };
   }
 }
@@ -208,16 +208,16 @@ export async function validateBatchInspectionData(
           isValid: false,
           overallScore: 0.0,
           validationDetails: {
-            dimensionalInspection: { status: 'info', score: 0.0, message: 'バッチ検証エラー' },
-            nonDestructiveInspection: { status: 'info', score: 0.0, message: 'バッチ検証エラー' },
-            appearanceInspection: { status: 'info', score: 0.0, message: 'バッチ検証エラー' },
-            colorToneInspection: { status: 'info', score: 0.0, message: 'バッチ検証エラー' },
-            containerNumberValidation: { status: 'info', score: 0.0, message: 'バッチ検証エラー' },
-            specificationCompliance: { status: 'info', score: 0.0, message: 'バッチ検証エラー' },
+            dimensionalInspection: { status: 'info' as const, score: 0.0, message: 'バッチ検証エラー' },
+            nonDestructiveInspection: { status: 'info' as const, score: 0.0, message: 'バッチ検証エラー' },
+            appearanceInspection: { status: 'info' as const, score: 0.0, message: 'バッチ検証エラー' },
+            colorToneInspection: { status: 'info' as const, score: 0.0, message: 'バッチ検証エラー' },
+            containerNumberValidation: { status: 'info' as const, score: 0.0, message: 'バッチ検証エラー' },
+            specificationCompliance: { status: 'info' as const, score: 0.0, message: 'バッチ検証エラー' },
           },
           recommendations: [],
           criticalIssues: ['バッチ検証処理でエラーが発生しました'],
-          passFailJudgment: 'requires_review',
+          passFailJudgment: 'requires_review' as const,
         },
       });
     }

@@ -308,7 +308,7 @@ function createFallbackStructuredData(
 /**
  * 簡易的なグレード抽出
  */
-function extractGradeFromText(text: string): string | null {
+function extractGradeFromText(text: string): string | undefined {
   const gradePatterns = [
     /グレード[：:\s]*([A-Z0-9\-]+)/i,
     /規格[：:\s]*([A-Z0-9\-]+)/i,
@@ -322,7 +322,7 @@ function extractGradeFromText(text: string): string | null {
     }
   }
 
-  return null;
+  return undefined;
 }
 
 /**

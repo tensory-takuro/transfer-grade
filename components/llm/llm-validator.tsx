@@ -55,10 +55,17 @@ export function LLMValidator({ uploadedFiles, onValidationComplete }: LLMValidat
   // 単一ファイルのLLM検証
   const validateSingleFile = async (file: any) => {
     try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証トークンが必要です');
+      }
+
       const response = await fetch('/api/llm/validate', {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({
           file_id: file.id,
@@ -85,6 +92,12 @@ export function LLMValidator({ uploadedFiles, onValidationComplete }: LLMValidat
     setProgress(0);
 
     try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証トークンが必要です');
+      }
+
       const filesWithOCRData = uploadedFiles.filter(
         file => file.structured_data && Object.keys(file.structured_data).length > 0
       );
@@ -104,6 +117,7 @@ export function LLMValidator({ uploadedFiles, onValidationComplete }: LLMValidat
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
         },
         body: JSON.stringify({
           batch_mode: true,
@@ -273,12 +287,15 @@ export function LLMValidator({ uploadedFiles, onValidationComplete }: LLMValidat
                               'secondary'
                             }
                           >
-                            {{
-                              pass: '合格',
-                              fail: '不合格',
-                              conditional_pass: '条件付合格',
-                              requires_review: '要確認',
-                            }[result.validationResult.passFailJudgment] || '不明'}
+                            {(() => {
+                              const judgmentMap: Record<string, string> = {
+                                pass: '合格',
+                                fail: '不合格',
+                                conditional_pass: '条件付合格',
+                                requires_review: '要確認',
+                              };
+                              return judgmentMap[result.validationResult.passFailJudgment] || '不明';
+                            })()}
                           </Badge>
                         </>
                       )}

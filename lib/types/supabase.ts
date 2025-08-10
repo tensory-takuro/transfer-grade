@@ -243,6 +243,7 @@ export type Database = {
       uploaded_files: {
         Row: {
           created_at: string
+          extracted_date: string | null
           file_size: number | null
           file_type: string
           filename: string
@@ -251,6 +252,9 @@ export type Database = {
           llm_validation_score: number | null
           llm_validation_status: string | null
           mime_type: string | null
+          ocr_confidence_score: number | null
+          ocr_extracted_data: Json | null
+          ocr_processing_status: string | null
           related_record_id: string | null
           storage_path: string
           updated_at: string
@@ -259,6 +263,7 @@ export type Database = {
         }
         Insert: {
           created_at?: string
+          extracted_date?: string | null
           file_size?: number | null
           file_type: string
           filename: string
@@ -267,6 +272,9 @@ export type Database = {
           llm_validation_score?: number | null
           llm_validation_status?: string | null
           mime_type?: string | null
+          ocr_confidence_score?: number | null
+          ocr_extracted_data?: Json | null
+          ocr_processing_status?: string | null
           related_record_id?: string | null
           storage_path: string
           updated_at?: string
@@ -275,6 +283,7 @@ export type Database = {
         }
         Update: {
           created_at?: string
+          extracted_date?: string | null
           file_size?: number | null
           file_type?: string
           filename?: string
@@ -283,6 +292,9 @@ export type Database = {
           llm_validation_score?: number | null
           llm_validation_status?: string | null
           mime_type?: string | null
+          ocr_confidence_score?: number | null
+          ocr_extracted_data?: Json | null
+          ocr_processing_status?: string | null
           related_record_id?: string | null
           storage_path?: string
           updated_at?: string

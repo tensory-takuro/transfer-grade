@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '@/lib/types/supabase';
+import { getSupabaseFromRequest } from '@/lib/api/auth';
 import { extractTextFromFile, generateStructuredData, OCRResult, StructuredData } from '@/lib/ai/gemini-client';
 
 // ファイル種別の定義
@@ -18,20 +19,15 @@ interface OCRProcessingResult {
 
 export async function POST(request: NextRequest) {
   try {
-    // Supabaseクライアントの作成
-    const supabase = createClient<Database>(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-
-    // 認証チェック
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: '認証が必要です' },
-        { status: 401 }
-      );
+    // Authorizationヘッダーからトークン取得
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return NextResponse.json({ error: '認証トークンが必要です' }, { status: 401 });
     }
+    const token = authHeader.substring(7);
+
+    // 共通ヘルパー
+    const { supabase, user } = await getSupabaseFromRequest(request);
 
     // リクエストからファイルIDを取得
     const { file_id } = await request.json();
@@ -110,24 +106,26 @@ export async function POST(request: NextRequest) {
       processingStatus = 'failed';
     }
 
-    // 結果をデータベースに保存（将来の拡張用）
-    // 現在は processed_files テーブルは作成していないため、コメントアウト
-    /*
+    // OCR結果をuploaded_filesテーブルに保存
     const { error: saveError } = await supabase
-      .from('processed_files')
-      .insert({
-        file_id: fileData.id,
-        extracted_text: ocrResult.extractedText,
-        structured_data: structuredData,
-        confidence_score: structuredData.confidence_score,
-        processing_time: ocrResult.processing_time,
-        processed_by: user.id,
-      });
+      .from('uploaded_files')
+      .update({
+        ocr_extracted_data: structuredData,
+        ocr_confidence_score: structuredData.confidence_score,
+        ocr_processing_status: processingStatus,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('id', fileData.id);
 
     if (saveError) {
-      console.error('結果保存エラー:', saveError);
+      console.error('OCR結果保存エラー:', saveError);
+      return NextResponse.json(
+        { error: 'OCR結果の保存に失敗しました', details: saveError.message },
+        { status: 500 }
+      );
     }
-    */
+
+    console.log(`OCR結果をデータベースに保存完了: ${fileData.filename}`);
 
     const result: OCRProcessingResult = {
       file_id: fileData.id,
@@ -157,19 +155,14 @@ export async function POST(request: NextRequest) {
 // バッチ処理用のエンドポイント
 export async function PUT(request: NextRequest) {
   try {
-    const supabase = createClient<Database>(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-
-    // 認証チェック
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: '認証が必要です' },
-        { status: 401 }
-      );
+    // Authorizationヘッダーからトークン取得
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return NextResponse.json({ error: '認証トークンが必要です' }, { status: 401 });
     }
+    const token = authHeader.substring(7);
+
+    const { supabase, user } = await getSupabaseFromRequest(request);
 
     // リクエストから複数のファイルIDを取得
     const { file_ids } = await request.json();

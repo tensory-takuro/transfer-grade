@@ -25,29 +25,82 @@ interface UploadRequest {
 
 export async function POST(request: NextRequest) {
   try {
-    // Supabaseクライアントの作成
-    const supabase = createClient<Database>(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-
-    // 認証チェック
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
+    // Authorizationヘッダーからトークンを取得
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
       return NextResponse.json(
-        { error: '認証が必要です' },
+        { error: '認証トークンが必要です' },
         { status: 401 }
       );
     }
 
+    const token = authHeader.substring(7); // "Bearer " を除去
+
+    // Supabaseクライアントの作成
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+    
+    if (!supabaseUrl || !supabaseKey) {
+      console.error('Missing Supabase environment variables');
+      return NextResponse.json(
+        { error: 'サーバー設定エラー: Supabase設定が見つかりません' },
+        { status: 500 }
+      );
+    }
+    
+    console.log('Creating Supabase client with URL:', supabaseUrl.substring(0, 30) + '...');
+    const supabase = createClient<Database>(supabaseUrl, supabaseKey, {
+      global: {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    });
+
+    // トークンを使用してユーザー情報を取得
+    console.log('Attempting to authenticate with token:', token.substring(0, 20) + '...');
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
+    
+    if (authError) {
+      console.error('Authentication error:', authError);
+      return NextResponse.json(
+        { error: `認証エラー: ${authError.message}` },
+        { status: 401 }
+      );
+    }
+    
+    if (!user) {
+      console.error('No user found with provided token');
+      return NextResponse.json(
+        { error: 'ユーザーが見つかりません' },
+        { status: 401 }
+      );
+    }
+
+    console.log('Authentication successful for user:', user.id);
+
     // FormDataからファイルとメタデータを取得
+    console.log('Parsing form data...');
     const formData = await request.formData();
     const file = formData.get('file') as File;
     const fileType = formData.get('file_type') as FileType;
     const originalFilename = formData.get('filename') as string;
 
+    console.log('Received file:', {
+      filename: originalFilename,
+      fileType: fileType,
+      mimeType: file?.type,
+      size: file?.size
+    });
+
+    // 単一ファイル処理（クライアント側の期待値に合わせる）
+    if (file && fileType && originalFilename) {
+      return await processSingleFile(file, fileType, originalFilename, user, supabase);
+    }
+
     // バリデーション
     if (!file) {
+      console.error('No file provided in request');
       return NextResponse.json(
         { error: 'ファイルが指定されていません' },
         { status: 400 }
@@ -55,6 +108,7 @@ export async function POST(request: NextRequest) {
     }
 
     if (!fileType || !VALID_FILE_TYPES.includes(fileType)) {
+      console.error('Invalid file type:', fileType, 'Valid types:', VALID_FILE_TYPES);
       return NextResponse.json(
         { error: '有効なファイル種別を指定してください' },
         { status: 400 }
@@ -165,14 +219,30 @@ export async function POST(request: NextRequest) {
 // バッチアップロード用のエンドポイント
 export async function PUT(request: NextRequest) {
   try {
-    // Supabaseクライアントの作成
-    const supabase = createClient<Database>(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
+    // Authorizationヘッダーからトークンを取得
+    const authHeader = request.headers.get('authorization');
+    if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      return NextResponse.json(
+        { error: '認証トークンが必要です' },
+        { status: 401 }
+      );
+    }
 
-    // 認証チェック
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const token = authHeader.substring(7);
+
+    // Supabaseクライアントの作成（ユーザートークンを付与）
+    const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
+    const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
+    const supabase = createClient<Database>(supabaseUrl, supabaseKey, {
+      global: {
+        headers: {
+          Authorization: `Bearer ${token}`,
+        },
+      },
+    });
+
+    // 認証チェック（トークンを使用）
+    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
     if (authError || !user) {
       return NextResponse.json(
         { error: '認証が必要です' },
@@ -293,9 +363,149 @@ export async function PUT(request: NextRequest) {
     }, { status: 200 });
 
   } catch (error) {
-    console.error('Unexpected error in batch file upload:', error);
+    console.error('Unexpected error in file upload:', error);
+    console.error('Error stack:', error instanceof Error ? error.stack : 'No stack trace');
+    console.error('Error details:', {
+      message: error instanceof Error ? error.message : 'Unknown error',
+      name: error instanceof Error ? error.name : 'Unknown',
+    });
+    
     return NextResponse.json(
-      { error: '予期しないエラーが発生しました' },
+      { 
+        error: '予期しないエラーが発生しました',
+        details: error instanceof Error ? error.message : 'Unknown error'
+      },
+      { status: 500 }
+    );
+  }
+}
+
+// 単一ファイル処理関数
+async function processSingleFile(
+  file: File,
+  fileType: FileType,
+  originalFilename: string,
+  user: any,
+  supabase: any
+): Promise<NextResponse> {
+  try {
+    console.log('Processing single file:', originalFilename);
+
+    // バリデーション
+    if (!file) {
+      return NextResponse.json(
+        { error: 'ファイルが指定されていません' },
+        { status: 400 }
+      );
+    }
+
+    if (!VALID_FILE_TYPES.includes(fileType)) {
+      return NextResponse.json(
+        { error: '有効なファイル種別を指定してください' },
+        { status: 400 }
+      );
+    }
+
+    // ファイル形式チェック（PDFとPNG許可）
+    const allowedTypes = ['application/pdf', 'image/png'];
+    if (!allowedTypes.includes(file.type)) {
+      return NextResponse.json(
+        { error: 'PDFまたはPNGファイルのみ対応しています' },
+        { status: 400 }
+      );
+    }
+
+    // ファイルサイズチェック（50MB制限）
+    const maxSize = 50 * 1024 * 1024; // 50MB
+    if (file.size > maxSize) {
+      return NextResponse.json(
+        { error: 'ファイルサイズは50MB以下にしてください' },
+        { status: 400 }
+      );
+    }
+
+    // ユニークなファイル名を生成
+    const timestamp = new Date().toISOString().replace(/[:.]/g, '-');
+    const randomId = crypto.randomUUID().slice(0, 8);
+    const filename = originalFilename || file.name;
+    const fileExtension = filename.split('.').pop();
+    const uniqueFilename = `${timestamp}_${randomId}.${fileExtension}`;
+
+    // Supabase Storageのパス構成
+    const storagePath = `files/${user.id}/${fileType}/${uniqueFilename}`;
+
+    console.log('Uploading to storage path:', storagePath);
+
+    // Supabase Storageにファイルをアップロード
+    const { data: uploadData, error: uploadError } = await supabase.storage
+      .from('documents')
+      .upload(storagePath, file, {
+        cacheControl: '3600',
+        upsert: false,
+      });
+
+    if (uploadError) {
+      console.error('Storage upload error:', uploadError);
+      return NextResponse.json(
+        { error: `ストレージエラー: ${uploadError.message}` },
+        { status: 500 }
+      );
+    }
+
+    console.log('Storage upload successful:', uploadData);
+
+    // ファイル名から日付を抽出
+    const extractedDate = extractDateFromFilename(filename);
+
+    // データベースにファイル情報を記録（スキーマに合わせる）
+    const { data: dbData, error: dbError } = await supabase
+      .from('uploaded_files')
+      .insert({
+        filename: filename,
+        storage_path: storagePath,
+        file_type: fileType,
+        uploaded_by: user.id,
+        file_size: file.size,
+        mime_type: file.type,
+        uploaded_at: new Date().toISOString(),
+        extracted_date: extractedDate,
+      })
+      .select()
+      .single();
+
+    if (dbError) {
+      console.error('Database insert error:', dbError);
+      return NextResponse.json(
+        { error: `データベースエラー: ${dbError.message}` },
+        { status: 500 }
+      );
+    }
+
+    console.log('Database insert successful:', dbData);
+
+    // クライアント側が期待する形式でレスポンスを返す
+    const result = {
+      id: dbData.id,
+      filename: dbData.filename,
+      storage_path: dbData.storage_path,
+      file_type: dbData.file_type,
+      file_size: dbData.file_size,
+      success: true,
+    };
+
+    if (extractedDate) {
+      (result as any).extracted_date = extractedDate;
+    }
+
+    return NextResponse.json(result, { status: 200 });
+
+  } catch (error) {
+    console.error('Error in processSingleFile:', error);
+    return NextResponse.json(
+      { 
+        error: 'ファイル処理中にエラーが発生しました',
+        details: error instanceof Error ? error.message : 'Unknown error'
+      },
       { status: 500 }
     );
   }

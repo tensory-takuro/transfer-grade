@@ -1,24 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '@/lib/types/supabase';
+import { getSupabaseFromRequest } from '@/lib/api/auth';
 import { validateInspectionData, validateBatchInspectionData } from '@/lib/ai/gemini-llm';
 
 export async function POST(request: NextRequest) {
   try {
-    // Supabaseクライアントの作成
-    const supabase = createClient<Database>(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-
-    // 認証チェック
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: '認証されていません' },
-        { status: 401 }
-      );
-    }
+    const { supabase, user } = await getSupabaseFromRequest(request);
 
     const body = await request.json();
     const { file_id, extracted_data, file_type, batch_mode = false, batch_data } = body;
@@ -37,7 +25,7 @@ export async function POST(request: NextRequest) {
             .update({
               llm_validation_status: validationResult.passFailJudgment,
               llm_validation_score: validationResult.overallScore,
-              llm_validation_details: validationResult,
+              llm_validation_details: validationResult as any,
               updated_at: new Date().toISOString(),
             })
             .eq('id', fileId);
@@ -83,7 +71,7 @@ export async function POST(request: NextRequest) {
       .update({
         llm_validation_status: validationResult.passFailJudgment,
         llm_validation_score: validationResult.overallScore,
-        llm_validation_details: validationResult,
+        llm_validation_details: validationResult as any,
         updated_at: new Date().toISOString(),
       })
       .eq('id', file_id)
@@ -119,18 +107,7 @@ export async function POST(request: NextRequest) {
 // LLM検証結果の取得
 export async function GET(request: NextRequest) {
   try {
-    const supabase = createClient<Database>(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!
-    );
-
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return NextResponse.json(
-        { error: '認証されていません' },
-        { status: 401 }
-      );
-    }
+    const { supabase, user } = await getSupabaseFromRequest(request);
 
     const { searchParams } = new URL(request.url);
     const fileId = searchParams.get('file_id');

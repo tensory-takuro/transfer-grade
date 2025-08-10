@@ -8,6 +8,10 @@ import { Upload, FileText, CheckCircle, XCircle, AlertCircle } from 'lucide-reac
 import { UploadManager } from '@/components/file-upload/upload-manager';
 import { OCRProcessor } from '@/components/ocr/ocr-processor';
 import { LLMValidator } from '@/components/llm/llm-validator';
+import { NewInspectionWizard } from '@/components/inspection/new-inspection-wizard';
+import { InspectionRecordsList } from '@/components/inspection/inspection-records-list';
+import { ProcessingStatus, ProcessingFile } from '@/components/workflow/processing-status';
+import { InspectionRecordDetail } from '@/components/inspection/inspection-record-detail';
 import { useState } from 'react';
 
 export default function Dashboard() {
@@ -15,11 +19,27 @@ export default function Dashboard() {
   const [recentUploads, setRecentUploads] = useState<any[]>([]);
   const [ocrResults, setOcrResults] = useState<any[]>([]);
   const [llmResults, setLlmResults] = useState<any[]>([]);
+  const [processingFiles, setProcessingFiles] = useState<ProcessingFile[]>([]);
+  const [currentView, setCurrentView] = useState<'dashboard' | 'new-inspection' | 'inspection-list'>('dashboard');
 
   // ファイルアップロード完了時のコールバック
   const handleUploadComplete = (results: any[]) => {
     console.log('Upload completed:', results);
     setRecentUploads(prev => [...results, ...prev].slice(0, 5)); // 最新5件を保持
+    
+    // 処理ファイルリストに追加（進行状況追跡用）
+    const newProcessingFiles: ProcessingFile[] = results.map(result => ({
+      id: result.id || result.file_id,
+      filename: result.filename,
+      file_type: result.file_type,
+      upload_status: 'completed',
+      ocr_status: 'processing', // OCR処理が自動開始される
+      llm_status: 'pending',
+      record_status: 'pending',
+      overall_progress: 25, // アップロード完了で25%
+    }));
+    
+    setProcessingFiles(prev => [...newProcessingFiles, ...prev]);
   };
 
   // OCR処理完了時のコールバック
@@ -40,6 +60,70 @@ export default function Dashboard() {
     console.log('LLM validation completed:', results);
     setLlmResults(results);
   };
+
+  // 検査記録作成完了時のコールバック
+  const handleInspectionCreated = (record: any) => {
+    console.log('Inspection record created:', record);
+    setCurrentView('dashboard');
+    // TODO: 統計データの更新
+  };
+
+  // 検査記録表示コールバック
+  const handleViewRecord = (record: any) => {
+    setCurrentView(`record-${record.id}` as any);
+    // 仮のビューキーで詳細表示へ
+    (window as any).__selectedRecordId = record.id;
+  };
+
+  const handleEditRecord = (record: any) => {
+    console.log('Edit record:', record);
+    // TODO: 編集画面の実装
+  };
+
+  // ビュー切り替えに応じたコンテンツ表示
+  if (currentView === 'new-inspection') {
+    return (
+      <div className="p-4">
+        <NewInspectionWizard
+          onInspectionCreated={handleInspectionCreated}
+          onCancel={() => setCurrentView('dashboard')}
+        />
+      </div>
+    );
+  }
+
+  if (currentView === 'inspection-list') {
+    return (
+      <div className="p-4">
+        <InspectionRecordsList
+          onViewRecord={handleViewRecord}
+          onEditRecord={handleEditRecord}
+          onNewInspection={() => setCurrentView('new-inspection')}
+        />
+        <div className="mt-4">
+          <Button 
+            variant="outline" 
+            onClick={() => setCurrentView('dashboard')}
+          >
+            ダッシュボードに戻る
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  // 詳細ビュー（簡易実装）
+  if (typeof currentView === 'string' && currentView.startsWith('record-')) {
+    const recordId = (window as any).__selectedRecordId as string;
+    return (
+      <div className="p-4">
+        <InspectionRecordDetail
+          recordId={recordId}
+          onBack={() => setCurrentView('inspection-list')}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="p-4">
@@ -111,13 +195,27 @@ export default function Dashboard() {
             </Card>
           </div>
 
-          {/* ファイルアップロードセクション */}
+                    {/* ファイルアップロードセクション */}
           <div className="mb-4">
-            <UploadManager 
+            <UploadManager
               onUploadComplete={handleUploadComplete}
               maxFiles={10}
             />
           </div>
+
+          {/* 処理状況表示 */}
+          {processingFiles.length > 0 && (
+            <div className="mb-4">
+              <ProcessingStatus
+                files={processingFiles}
+                onRefresh={() => {
+                  // TODO: 実際の状況更新ロジック
+                  console.log('Refresh processing status');
+                }}
+                showDetailedProgress={true}
+              />
+            </div>
+          )}
 
           {/* OCR処理セクション */}
           {recentUploads.length > 0 && (
@@ -179,8 +277,21 @@ export default function Dashboard() {
               <CardTitle className="text-lg-dense">クイックアクション</CardTitle>
             </CardHeader>
             <CardContent className="dense-layout">
-              <Button className="w-full mb-2" size="sm">新規検査開始</Button>
-              <Button className="w-full mb-2" variant="outline" size="sm">履歴検索</Button>
+              <Button 
+                className="w-full mb-2" 
+                size="sm"
+                onClick={() => setCurrentView('new-inspection')}
+              >
+                新規検査開始
+              </Button>
+              <Button 
+                className="w-full mb-2" 
+                variant="outline" 
+                size="sm"
+                onClick={() => setCurrentView('inspection-list')}
+              >
+                履歴検索
+              </Button>
               <Button className="w-full mb-2" variant="outline" size="sm">レポート出力</Button>
               <Button className="w-full" variant="outline" size="sm">設定</Button>
             </CardContent>
