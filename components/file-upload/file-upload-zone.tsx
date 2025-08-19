@@ -40,7 +40,7 @@ interface FileUploadZoneProps {
 export function FileUploadZone({
   onFilesChange,
   maxFiles = 10,
-  acceptedFileTypes = ['.pdf', '.png'],
+  acceptedFileTypes = ['.pdf', '.png', '.jpg', '.jpeg'],
   maxFileSize = 50, // 50MB
 }: FileUploadZoneProps) {
   const [files, setFiles] = useState<UploadedFileInfo[]>([]);

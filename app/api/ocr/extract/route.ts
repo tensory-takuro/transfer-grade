@@ -19,25 +19,58 @@ interface OCRProcessingResult {
 
 export async function POST(request: NextRequest) {
   try {
+    console.log('=== OCR API 処理開始 ===');
+    
     // Authorizationヘッダーからトークン取得
     const authHeader = request.headers.get('authorization');
+    console.log('Authorization header exists:', !!authHeader);
+    
     if (!authHeader || !authHeader.startsWith('Bearer ')) {
+      console.error('認証トークンが見つかりません');
       return NextResponse.json({ error: '認証トークンが必要です' }, { status: 401 });
     }
     const token = authHeader.substring(7);
+    console.log('Token extracted:', token.substring(0, 20) + '...');
 
     // 共通ヘルパー
-    const { supabase, user } = await getSupabaseFromRequest(request);
+    console.log('Supabase認証を確認中...');
+    const authResult = await getSupabaseFromRequest(request);
+    
+    if (authResult.error || !authResult.user) {
+      console.error('Supabase認証エラー:', authResult.error);
+      return NextResponse.json({ 
+        error: '認証に失敗しました', 
+        details: authResult.error 
+      }, { status: 401 });
+    }
+    
+    const { supabase, user } = authResult;
+    console.log('認証成功:', user.id);
 
     // リクエストからファイルIDを取得
-    const { file_id } = await request.json();
+    let requestBody;
+    try {
+      requestBody = await request.json();
+      console.log('Request body:', requestBody);
+    } catch (parseError) {
+      console.error('リクエストボディ解析エラー:', parseError);
+      return NextResponse.json(
+        { error: 'リクエストボディが無効です' },
+        { status: 400 }
+      );
+    }
+
+    const { file_id } = requestBody;
 
     if (!file_id) {
+      console.error('ファイルIDが見つかりません:', requestBody);
       return NextResponse.json(
         { error: 'ファイルIDが指定されていません' },
         { status: 400 }
       );
     }
+    
+    console.log('処理対象ファイルID:', file_id);
 
     // データベースからファイル情報を取得
     const { data: fileData, error: fileError } = await supabase
@@ -97,30 +130,54 @@ export async function POST(request: NextRequest) {
       fileData.filename
     );
 
-    // 処理ステータスの判定
+    // 処理ステータスの判定（基準を緩和）
     let processingStatus: 'success' | 'partial' | 'failed' = 'success';
-    if (ocrResult.confidence < 0.7 || structuredData.confidence_score < 0.7) {
-      processingStatus = 'partial';
-    }
-    if (ocrResult.confidence < 0.3 || structuredData.confidence_score < 0.3) {
+    
+    // テキストが抽出されていれば最低でもpartialとする
+    if (ocrResult.extractedText && ocrResult.extractedText.trim().length > 0) {
+      if (ocrResult.confidence >= 0.5 && structuredData.confidence_score >= 0.5) {
+        processingStatus = 'success';
+      } else if (ocrResult.confidence >= 0.2 || structuredData.confidence_score >= 0.2) {
+        processingStatus = 'partial';
+      } else {
+        processingStatus = 'failed';
+      }
+    } else {
       processingStatus = 'failed';
     }
 
+    console.log(`ステータス判定: OCR信頼度=${ocrResult.confidence}, 構造化信頼度=${structuredData.confidence_score}, 最終ステータス=${processingStatus}`);
+
     // OCR結果をuploaded_filesテーブルに保存
+    const dbStatus = processingStatus === 'success' ? 'completed' : processingStatus;
     const { error: saveError } = await supabase
       .from('uploaded_files')
       .update({
         ocr_extracted_data: structuredData,
         ocr_confidence_score: structuredData.confidence_score,
-        ocr_processing_status: processingStatus,
+        ocr_processing_status: dbStatus,
         updated_at: new Date().toISOString(),
       })
       .eq('id', fileData.id);
 
     if (saveError) {
       console.error('OCR結果保存エラー:', saveError);
+      console.error('保存しようとしたデータ:', {
+        file_id: fileData.id,
+        ocr_confidence_score: structuredData.confidence_score,
+        ocr_processing_status: processingStatus,
+        structured_data_keys: Object.keys(structuredData)
+      });
       return NextResponse.json(
-        { error: 'OCR結果の保存に失敗しました', details: saveError.message },
+        { 
+          error: 'OCR結果の保存に失敗しました', 
+          details: saveError.message,
+          debug_info: {
+            file_id: fileData.id,
+            confidence_score: structuredData.confidence_score,
+            status: processingStatus
+          }
+        },
         { status: 500 }
       );
     }
@@ -142,10 +199,18 @@ export async function POST(request: NextRequest) {
 
   } catch (error) {
     console.error('OCR処理中のエラー:', error);
+    console.error('エラー詳細:', {
+      message: error instanceof Error ? error.message : 'Unknown error',
+      stack: error instanceof Error ? error.stack : 'No stack trace',
+      name: error instanceof Error ? error.name : 'Unknown',
+    });
+    
     return NextResponse.json(
       { 
         error: 'OCR処理中にエラーが発生しました',
-        details: error instanceof Error ? error.message : 'Unknown error'
+        details: error instanceof Error ? error.message : 'Unknown error',
+        timestamp: new Date().toISOString(),
+        file_id: 'unknown'
       },
       { status: 500 }
     );
@@ -221,13 +286,38 @@ export async function PUT(request: NextRequest) {
           fileData.filename
         );
 
-        // 処理ステータス判定
+        // 処理ステータス判定（基準を緩和）
         let processingStatus: 'success' | 'partial' | 'failed' = 'success';
-        if (ocrResult.confidence < 0.7 || structuredData.confidence_score < 0.7) {
-          processingStatus = 'partial';
-        }
-        if (ocrResult.confidence < 0.3 || structuredData.confidence_score < 0.3) {
+        
+        // テキストが抽出されていれば最低でもpartialとする
+        if (ocrResult.extractedText && ocrResult.extractedText.trim().length > 0) {
+          if (ocrResult.confidence >= 0.5 && structuredData.confidence_score >= 0.5) {
+            processingStatus = 'success';
+          } else if (ocrResult.confidence >= 0.2 || structuredData.confidence_score >= 0.2) {
+            processingStatus = 'partial';
+          } else {
+            processingStatus = 'failed';
+          }
+        } else {
           processingStatus = 'failed';
+        }
+
+        // バッチ処理でもデータベースに保存
+        const dbStatus = processingStatus === 'success' ? 'completed' : processingStatus;
+        const { error: batchSaveError } = await supabase
+          .from('uploaded_files')
+          .update({
+            ocr_extracted_data: structuredData,
+            ocr_confidence_score: structuredData.confidence_score,
+            ocr_processing_status: dbStatus,
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', fileData.id);
+
+        if (batchSaveError) {
+          console.error(`バッチ保存エラー (${fileData.filename}):`, batchSaveError);
+          errors.push(`${fileData.filename}: 結果保存失敗`);
+          continue;
         }
 
         results.push({

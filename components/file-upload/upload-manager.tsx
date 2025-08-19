@@ -7,8 +7,9 @@ import { toast } from 'sonner';
 import { FileUploadZone, UploadedFileInfo, FileType } from './file-upload-zone';
 import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
-import { AlertCircle, CheckCircle, Upload, Clock } from 'lucide-react';
+import { AlertCircle, CheckCircle, Upload, Clock, Eye, FileText } from 'lucide-react';
 import { supabase } from '@/lib/supabase/client';
+import { SimpleOCRPreview } from '@/components/ocr/ocr-preview-simple';
 
 interface UploadResult {
   id: string;
@@ -39,10 +40,57 @@ export function UploadManager({ onUploadComplete, maxFiles = 10 }: UploadManager
   const [uploading, setUploading] = useState(false);
   const [uploadResults, setUploadResults] = useState<UploadResult[]>([]);
   const [overallProgress, setOverallProgress] = useState(0);
+  const [selectedFileForOCR, setSelectedFileForOCR] = useState<UploadResult | null>(null);
+  const [ocrPreviewOpen, setOcrPreviewOpen] = useState(false);
 
   // ファイル変更ハンドラー
   const handleFilesChange = useCallback((newFiles: UploadedFileInfo[]) => {
     setFiles(newFiles);
+  }, []);
+
+  // OCRプレビューを開く
+  const openOCRPreview = useCallback((file: UploadResult) => {
+    setSelectedFileForOCR(file);
+    setOcrPreviewOpen(true);
+  }, []);
+
+  // OCRプレビューを閉じる
+  const closeOCRPreview = useCallback(() => {
+    setOcrPreviewOpen(false);
+    setSelectedFileForOCR(null);
+  }, []);
+
+  // 記録表に転記
+  const handleTransferToRecord = useCallback(async (fileId: string, editedData: any) => {
+    try {
+      // TODO: 実際の記録表転記API呼び出しを実装
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証セッションが見つかりません');
+      }
+
+      const response = await fetch('/api/inspection-records', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          file_id: fileId,
+          structured_data: editedData,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || '記録表への転記に失敗しました');
+      }
+
+      toast.success('記録表に転記されました');
+    } catch (error) {
+      console.error('記録表転記エラー:', error);
+      throw error;
+    }
   }, []);
 
   // アップロード開始前のバリデーション
@@ -455,7 +503,7 @@ export function UploadManager({ onUploadComplete, maxFiles = 10 }: UploadManager
             </CardDescription>
           </CardHeader>
           <CardContent className="p-2">
-            <div className="space-y-2 max-h-40 overflow-y-auto">
+            <div className="space-y-2 max-h-60 overflow-y-auto">
               {uploadResults.map((result, index) => (
                 <div key={index} className="flex items-center gap-2 text-xs-dense p-2 border rounded">
                   {result.success ? (
@@ -464,11 +512,25 @@ export function UploadManager({ onUploadComplete, maxFiles = 10 }: UploadManager
                     <AlertCircle className="h-3 w-3 text-red-600" />
                   )}
                   <span className="flex-1 truncate">{result.filename}</span>
+                  
                   {result.extracted_date && (
                     <Badge variant="outline" className="text-xs">
                       {result.extracted_date}
                     </Badge>
                   )}
+                  
+                  {result.success && (
+                    <Button
+                      onClick={() => openOCRPreview(result)}
+                      variant="outline"
+                      size="sm"
+                      className="h-6 px-2 text-xs"
+                    >
+                      <Eye className="h-3 w-3 mr-1" />
+                      OCR
+                    </Button>
+                  )}
+                  
                   {result.error && (
                     <span className="text-red-600 text-xs">{result.error}</span>
                   )}
@@ -477,6 +539,23 @@ export function UploadManager({ onUploadComplete, maxFiles = 10 }: UploadManager
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {/* OCRプレビュー・編集モーダル */}
+      {selectedFileForOCR && (
+        <SimpleOCRPreview
+          file={{
+            id: selectedFileForOCR.id,
+            filename: selectedFileForOCR.filename,
+            file_type: selectedFileForOCR.file_type,
+            storage_path: selectedFileForOCR.storage_path,
+            file_size: selectedFileForOCR.file_size,
+            mime_type: 'image/png', // デフォルト値、実際はAPIから取得
+          }}
+          isOpen={ocrPreviewOpen}
+          onClose={closeOCRPreview}
+          onTransferToRecord={handleTransferToRecord}
+        />
       )}
     </div>
   );

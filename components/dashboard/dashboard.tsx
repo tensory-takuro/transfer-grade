@@ -4,14 +4,17 @@ import { useAuth } from '@/components/auth/auth-provider';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
-import { Upload, FileText, CheckCircle, XCircle, AlertCircle } from 'lucide-react';
+import { Upload, FileText, CheckCircle, XCircle, AlertCircle, Eye } from 'lucide-react';
 import { UploadManager } from '@/components/file-upload/upload-manager';
 import { OCRProcessor } from '@/components/ocr/ocr-processor';
+import { OCRResultsViewer } from '@/components/ocr/ocr-results-viewer';
+import { OCRResultsStatus } from '@/components/ocr/ocr-results-status';
 import { LLMValidator } from '@/components/llm/llm-validator';
 import { NewInspectionWizard } from '@/components/inspection/new-inspection-wizard';
 import { InspectionRecordsList } from '@/components/inspection/inspection-records-list';
 import { ProcessingStatus, ProcessingFile } from '@/components/workflow/processing-status';
 import { InspectionRecordDetail } from '@/components/inspection/inspection-record-detail';
+import { AdminDashboard } from '@/components/admin/admin-dashboard';
 import { useState } from 'react';
 
 export default function Dashboard() {
@@ -20,7 +23,7 @@ export default function Dashboard() {
   const [ocrResults, setOcrResults] = useState<any[]>([]);
   const [llmResults, setLlmResults] = useState<any[]>([]);
   const [processingFiles, setProcessingFiles] = useState<ProcessingFile[]>([]);
-  const [currentView, setCurrentView] = useState<'dashboard' | 'new-inspection' | 'inspection-list'>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'new-inspection' | 'inspection-list' | 'admin' | 'ocr-results' | string>('dashboard');
 
   // ファイルアップロード完了時のコールバック
   const handleUploadComplete = (results: any[]) => {
@@ -53,6 +56,14 @@ export default function Dashboard() {
         return ocrResult ? { ...file, ...ocrResult } : file;
       })
     );
+  };
+
+  // OCR編集完了・LLM処理開始時のコールバック
+  const handleOCREditComplete = (results: any[]) => {
+    console.log('OCR editing completed, starting LLM:', results);
+    setOcrResults(results);
+    // 編集済みデータでLLM処理を自動開始
+    // この部分は実際のLLMコンポーネントとの連携で実装
   };
 
   // LLM検証完了時のコールバック
@@ -112,6 +123,42 @@ export default function Dashboard() {
     );
   }
 
+  // OCR結果確認画面
+  if (currentView === 'ocr-results') {
+    return (
+      <div className="min-h-screen bg-background">
+        {/* ヘッダー */}
+        <header className="border-b bg-white">
+          <div className="px-4 py-3 flex items-center justify-between">
+            <div>
+              <h1 className="text-lg font-semibold">OCR結果確認</h1>
+              <p className="text-sm text-muted-foreground">処理済みファイルのOCR結果を確認</p>
+            </div>
+            <Button 
+              variant="outline" 
+              onClick={() => setCurrentView('dashboard')}
+            >
+              ダッシュボードに戻る
+            </Button>
+          </div>
+        </header>
+        
+        <div className="p-4">
+          <OCRResultsStatus />
+        </div>
+      </div>
+    );
+  }
+
+  // 管理画面
+  if (currentView === 'admin') {
+    return (
+      <div className="p-4">
+        <AdminDashboard onBack={() => setCurrentView('dashboard')} />
+      </div>
+    );
+  }
+
   // 詳細ビュー（簡易実装）
   if (typeof currentView === 'string' && currentView.startsWith('record-')) {
     const recordId = (window as any).__selectedRecordId as string;
@@ -135,9 +182,25 @@ export default function Dashboard() {
             ようこそ、{user?.email}さん
           </p>
         </div>
-        <Button variant="outline" onClick={signOut} size="sm">
-          ログアウト
-        </Button>
+        <div className="flex gap-2">
+                    <Button 
+            onClick={() => setCurrentView('ocr-results')}
+            variant="outline" 
+            size="sm"
+          >
+            OCR結果確認
+          </Button>
+          <Button 
+            onClick={() => setCurrentView('admin')}
+            variant="outline" 
+            size="sm"
+          >
+            管理画面
+          </Button>
+          <Button variant="outline" onClick={signOut} size="sm">
+            ログアウト
+          </Button>
+        </div>
       </header>
 
       {/* ダッシュボード内容 */}
@@ -203,6 +266,27 @@ export default function Dashboard() {
             />
           </div>
 
+          {/* 操作ガイド */}
+          {(processingFiles.length > 0 || ocrResults.length > 0) && (
+            <Card className="mb-4 border-blue-200 bg-blue-50">
+              <CardContent className="pt-4">
+                <div className="flex items-start gap-3">
+                  <Eye className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
+                  <div>
+                    <h4 className="font-medium text-blue-900 mb-1">OCR結果の閲覧方法</h4>
+                    <p className="text-sm text-blue-800">
+                      OCR処理が完了したファイルには <strong>目のボタン（👁️）</strong> が表示されます。
+                      このボタンをクリックすると、原本書類と抽出されたデータを並べて確認できます。
+                    </p>
+                    <p className="text-xs text-blue-700 mt-1">
+                      右側のデータ項目をクリックすると、左側の原本でその箇所がハイライト表示されます。
+                    </p>
+                  </div>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
           {/* 処理状況表示 */}
           {processingFiles.length > 0 && (
             <div className="mb-4">
@@ -224,6 +308,29 @@ export default function Dashboard() {
                 uploadedFiles={recentUploads}
                 onProcessingComplete={handleOCRComplete}
               />
+            </div>
+          )}
+
+          {/* OCR結果表示セクション */}
+          {ocrResults.length > 0 && (
+            <div className="mb-4">
+              <Card>
+                <CardHeader className="info-dense bg-blue-50">
+                  <CardTitle className="text-lg-dense flex items-center gap-2">
+                    <Eye className="h-5 w-5 text-blue-600" />
+                    OCR処理結果 - 文書閲覧可能
+                  </CardTitle>
+                  <CardDescription>
+                    目のボタン（👁️）をクリックして、原本書類と抽出データを確認できます
+                  </CardDescription>
+                </CardHeader>
+                <CardContent className="info-dense">
+                  <OCRResultsViewer 
+                    results={ocrResults} 
+                    onResultUpdate={() => {}} 
+                  />
+                </CardContent>
+              </Card>
             </div>
           )}
 
@@ -283,6 +390,15 @@ export default function Dashboard() {
                 onClick={() => setCurrentView('new-inspection')}
               >
                 新規検査開始
+              </Button>
+              <Button 
+                className="w-full mb-2" 
+                variant="outline" 
+                size="sm"
+                onClick={() => setCurrentView('ocr-results')}
+              >
+                <Eye className="h-4 w-4 mr-2" />
+                OCR結果確認
               </Button>
               <Button 
                 className="w-full mb-2" 

@@ -115,11 +115,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // ファイル形式チェック（PDFとPNG許可）
-    const allowedTypes = ['application/pdf', 'image/png'];
+    // ファイル形式チェック（PDF、PNG、JPEG許可）
+    const allowedTypes = ['application/pdf', 'image/png', 'image/jpeg'];
     if (!allowedTypes.includes(file.type)) {
       return NextResponse.json(
-        { error: 'PDFファイルまたはPNG画像ファイルのみアップロード可能です' },
+        { error: 'PDFファイル、PNG画像、またはJPEG画像ファイルのみアップロード可能です' },
         { status: 400 }
       );
     }
@@ -279,9 +279,9 @@ export async function PUT(request: NextRequest) {
           continue;
         }
 
-        const allowedTypes = ['application/pdf', 'image/png'];
+        const allowedTypes = ['application/pdf', 'image/png', 'image/jpeg'];
         if (!allowedTypes.includes(file.type)) {
-          errors.push(`${originalFilename}: PDFまたはPNG形式のみ対応`);
+          errors.push(`${originalFilename}: PDF、PNG、またはJPEG形式のみ対応`);
           continue;
         }
 
@@ -406,11 +406,11 @@ async function processSingleFile(
       );
     }
 
-    // ファイル形式チェック（PDFとPNG許可）
-    const allowedTypes = ['application/pdf', 'image/png'];
+    // ファイル形式チェック（PDF、PNG、JPEG許可）
+    const allowedTypes = ['application/pdf', 'image/png', 'image/jpeg'];
     if (!allowedTypes.includes(file.type)) {
       return NextResponse.json(
-        { error: 'PDFまたはPNGファイルのみ対応しています' },
+        { error: 'PDF、PNG、またはJPEGファイルのみ対応しています' },
         { status: 400 }
       );
     }

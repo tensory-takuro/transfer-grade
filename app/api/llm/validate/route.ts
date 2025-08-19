@@ -6,8 +6,15 @@ import { validateInspectionData, validateBatchInspectionData } from '@/lib/ai/ge
 
 export async function POST(request: NextRequest) {
   try {
-    const { supabase, user } = await getSupabaseFromRequest(request);
-
+    const authResult = await getSupabaseFromRequest(request);
+    if (!authResult.supabase || !authResult.user) {
+      return NextResponse.json(
+        { error: '認証が必要です' },
+        { status: 401 }
+      );
+    }
+    
+    const { supabase, user } = authResult;
     const body = await request.json();
     const { file_id, extracted_data, file_type, batch_mode = false, batch_data } = body;
 
@@ -107,7 +114,15 @@ export async function POST(request: NextRequest) {
 // LLM検証結果の取得
 export async function GET(request: NextRequest) {
   try {
-    const { supabase, user } = await getSupabaseFromRequest(request);
+    const authResult = await getSupabaseFromRequest(request);
+    if (!authResult.supabase || !authResult.user) {
+      return NextResponse.json(
+        { error: '認証が必要です' },
+        { status: 401 }
+      );
+    }
+    
+    const { supabase, user } = authResult;
 
     const { searchParams } = new URL(request.url);
     const fileId = searchParams.get('file_id');

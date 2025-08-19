@@ -19,6 +19,7 @@ import {
   Eye
 } from 'lucide-react';
 import { UploadManager } from '@/components/file-upload/upload-manager';
+import { InteractiveDocumentViewer } from '@/components/ocr/interactive-document-viewer';
 
 interface UploadedFile {
   id: string;
@@ -27,6 +28,8 @@ interface UploadedFile {
   ocr_status?: string;
   llm_status?: string;
   structured_data?: any;
+  storage_path?: string;
+  ocr_result?: any;
 }
 
 interface NewInspectionWizardProps {
@@ -44,6 +47,8 @@ export function NewInspectionWizard({ onInspectionCreated, onCancel }: NewInspec
   }>({});
   const [creating, setCreating] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [documentViewerOpen, setDocumentViewerOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<UploadedFile | null>(null);
 
   // ステップの進行状況計算
   const calculateProgress = () => {
@@ -94,6 +99,21 @@ export function NewInspectionWizard({ onInspectionCreated, onCancel }: NewInspec
       setCurrentStep('create');
       setProgress(100);
     }
+  };
+
+  // OCR閲覧機能
+  const openDocumentViewer = (file: UploadedFile) => {
+    if (file.ocr_status !== 'completed') {
+      toast.error('OCR処理が完了していません');
+      return;
+    }
+    setSelectedFile(file);
+    setDocumentViewerOpen(true);
+  };
+
+  const closeDocumentViewer = () => {
+    setDocumentViewerOpen(false);
+    setSelectedFile(null);
   };
 
   // 前のステップに戻る
@@ -231,6 +251,17 @@ export function NewInspectionWizard({ onInspectionCreated, onCancel }: NewInspec
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
+                        {file.ocr_status === 'completed' && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => openDocumentViewer(file)}
+                            className="h-8 w-8 p-0"
+                            title="OCR結果を閲覧"
+                          >
+                            <Eye className="h-4 w-4" />
+                          </Button>
+                        )}
                         {file.ocr_status === 'completed' && (
                           <Badge variant="secondary">OCR完了</Badge>
                         )}
@@ -454,6 +485,23 @@ export function NewInspectionWizard({ onInspectionCreated, onCancel }: NewInspec
           </Button>
         )}
       </div>
+
+      {/* インタラクティブ文書閲覧ダイアログ */}
+      {selectedFile && (
+        <InteractiveDocumentViewer
+          result={{
+            file_id: selectedFile.id,
+            filename: selectedFile.filename,
+            file_type: selectedFile.file_type as 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report',
+            ocr_result: selectedFile.ocr_result || { extractedText: '', confidence: 0, processing_time: 0 },
+            structured_data: selectedFile.structured_data || { confidence_score: 0, extraction_timestamp: '' },
+            processing_status: selectedFile.ocr_status === 'completed' ? 'success' : 'failed',
+            storage_path: selectedFile.storage_path,
+          }}
+          isOpen={documentViewerOpen}
+          onClose={closeDocumentViewer}
+        />
+      )}
     </div>
   );
 }

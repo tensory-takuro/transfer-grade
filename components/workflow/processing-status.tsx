@@ -6,6 +6,7 @@ import { Badge } from '@/components/ui/badge';
 import { Progress } from '@/components/ui/progress';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { InteractiveDocumentViewer } from '@/components/ocr/interactive-document-viewer';
 import { 
   FileText, 
   Upload, 
@@ -31,6 +32,9 @@ export interface ProcessingFile {
   error_message?: string;
   ocr_confidence?: number;
   llm_judgment?: 'pass' | 'fail' | 'conditional_pass' | 'requires_review';
+  storage_path?: string;
+  ocr_result?: any; // OCR結果データ
+  structured_data?: any; // 構造化データ
 }
 
 interface ProcessingStatusProps {
@@ -47,6 +51,8 @@ export function ProcessingStatus({
   showDetailedProgress = true 
 }: ProcessingStatusProps) {
   const [refreshing, setRefreshing] = useState(false);
+  const [documentViewerOpen, setDocumentViewerOpen] = useState(false);
+  const [selectedFile, setSelectedFile] = useState<ProcessingFile | null>(null);
 
   // 全体統計の計算
   const getOverallStats = () => {
@@ -136,6 +142,20 @@ export function ProcessingStatus({
     }
   };
 
+  const openDocumentViewer = (file: ProcessingFile) => {
+    if (file.ocr_status !== 'completed') {
+      toast.error('OCR処理が完了していません');
+      return;
+    }
+    setSelectedFile(file);
+    setDocumentViewerOpen(true);
+  };
+
+  const closeDocumentViewer = () => {
+    setDocumentViewerOpen(false);
+    setSelectedFile(null);
+  };
+
   return (
     <div className="space-y-4">
       {/* 全体の進行状況 */}
@@ -195,7 +215,13 @@ export function ProcessingStatus({
       {showDetailedProgress && files.length > 0 && (
         <Card>
           <CardHeader className="pb-2">
-            <CardTitle className="text-lg">ファイル別詳細状況</CardTitle>
+            <CardTitle className="text-lg flex items-center gap-2">
+              ファイル別詳細状況
+              <Eye className="h-4 w-4 text-blue-600" />
+            </CardTitle>
+            <CardDescription className="text-sm">
+              OCR処理完了後、目のボタン（👁️）で原本書類と抽出データを閲覧できます
+            </CardDescription>
           </CardHeader>
           <CardContent>
             <div className="space-y-3">
@@ -212,6 +238,17 @@ export function ProcessingStatus({
                       </Badge>
                     </div>
                     <div className="flex items-center gap-2">
+                      {file.ocr_status === 'completed' && (
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openDocumentViewer(file)}
+                          className="h-8 w-8 p-0"
+                          title="OCR結果を閲覧"
+                        >
+                          <Eye className="h-4 w-4" />
+                        </Button>
+                      )}
                       {file.llm_judgment && getLLMJudgmentBadge(file.llm_judgment)}
                       {file.error_message && onRetry && (
                         <Button
@@ -285,6 +322,23 @@ export function ProcessingStatus({
             </div>
           </CardContent>
         </Card>
+      )}
+
+      {/* インタラクティブ文書閲覧ダイアログ */}
+      {selectedFile && (
+        <InteractiveDocumentViewer
+          result={{
+            file_id: selectedFile.id,
+            filename: selectedFile.filename,
+            file_type: selectedFile.file_type as 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report',
+            ocr_result: selectedFile.ocr_result || { extractedText: '', confidence: selectedFile.ocr_confidence || 0, processing_time: 0 },
+            structured_data: selectedFile.structured_data || { confidence_score: 0, extraction_timestamp: '' },
+            processing_status: selectedFile.ocr_status === 'completed' ? 'success' : 'failed',
+            storage_path: selectedFile.storage_path || `uploads/${selectedFile.id}/${selectedFile.filename}`,
+          }}
+          isOpen={documentViewerOpen}
+          onClose={closeDocumentViewer}
+        />
       )}
     </div>
   );

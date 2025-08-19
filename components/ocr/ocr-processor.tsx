@@ -7,6 +7,7 @@ import { Progress } from '@/components/ui/progress';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
 import { OCRResultsViewer } from './ocr-results-viewer';
+import { OCRResultEditor } from './ocr-result-editor';
 import { 
   Zap, 
   FileText, 
@@ -49,6 +50,7 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
   const [results, setResults] = useState<OCRProcessingResult[]>([]);
   const [currentProgress, setCurrentProgress] = useState(0);
   const [currentFile, setCurrentFile] = useState<string>('');
+  const [showEditMode, setShowEditMode] = useState(false);
 
   // 個別ファイル処理
   const processFile = useCallback(async (fileId: string): Promise<OCRProcessingResult | null> => {
@@ -148,6 +150,11 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
         }
 
         onProcessingComplete?.(finalResults);
+        
+        // 編集モードを表示
+        if (result) {
+          setShowEditMode(true);
+        }
 
       } else {
         // バッチ処理
@@ -168,6 +175,11 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
         }
 
         onProcessingComplete?.(batchResults);
+        
+        // 編集モードを表示
+        if (batchResults.length > 0) {
+          setShowEditMode(true);
+        }
       }
 
     } catch (error) {
@@ -184,6 +196,22 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
   const reprocessFiles = useCallback(async () => {
     await startProcessing();
   }, [startProcessing]);
+
+  // OCR結果の更新
+  const handleResultsUpdate = useCallback((updatedResults: OCRProcessingResult[]) => {
+    setResults(updatedResults);
+  }, []);
+
+  // LLM処理開始
+  const handleLLMProcessStart = useCallback((updatedResults: OCRProcessingResult[]) => {
+    setResults(updatedResults);
+    setShowEditMode(false);
+    toast.info('LLM検証処理を開始します...');
+    
+    // LLM処理の開始をコールバックで通知
+    // この部分は実際のLLMコンポーネントとの連携で実装
+    onProcessingComplete?.(updatedResults);
+  }, [onProcessingComplete]);
 
   // 処理可能ファイルの統計
   const fileStats = {
@@ -301,8 +329,17 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
         </CardContent>
       </Card>
 
+      {/* OCR結果編集モード */}
+      {results.length > 0 && showEditMode && (
+        <OCRResultEditor
+          results={results}
+          onResultsUpdate={handleResultsUpdate}
+          onLLMProcessStart={handleLLMProcessStart}
+        />
+      )}
+
       {/* 処理結果表示 */}
-      {results.length > 0 && (
+      {results.length > 0 && !showEditMode && (
         <OCRResultsViewer
           results={results}
           onResultUpdate={(fileId, updatedData) => {

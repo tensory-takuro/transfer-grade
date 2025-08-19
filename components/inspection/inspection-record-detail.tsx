@@ -5,7 +5,9 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { toast } from 'sonner';
-import { Eye, FileText, Loader2, ArrowLeft } from 'lucide-react';
+import { Eye, FileText, Loader2, ArrowLeft, Edit3, CheckCircle, XCircle } from 'lucide-react';
+import { InspectionDataEditor } from './inspection-data-editor';
+import { ValidationResultsDisplay } from './validation-results-display';
 
 interface InspectionRecordDetailProps {
   recordId: string;
@@ -15,37 +17,161 @@ interface InspectionRecordDetailProps {
 export function InspectionRecordDetail({ recordId, onBack }: InspectionRecordDetailProps) {
   const [loading, setLoading] = useState(true);
   const [record, setRecord] = useState<any | null>(null);
+  const [validationResults, setValidationResults] = useState<any[]>([]);
+  const [isEditing, setIsEditing] = useState(false);
+  const [approving, setApproving] = useState(false);
+
+  // 検査記録と検証結果の取得
+  const fetchDetail = async () => {
+    try {
+      setLoading(true);
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('認証が必要です');
+
+      console.log('Fetching inspection record detail for ID:', recordId);
+      
+      // 検査記録の取得
+      const recordRes = await fetch(`/api/inspection-records/${recordId}`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      
+      if (!recordRes.ok) {
+        let errorMessage = '検査記録の取得に失敗しました';
+        try {
+          const err = await recordRes.json();
+          errorMessage = err.error || `HTTP ${recordRes.status}: ${recordRes.statusText}`;
+          console.error('API Error Response:', err);
+        } catch (parseError) {
+          console.error('Failed to parse error response:', parseError);
+          errorMessage = `HTTP ${recordRes.status}: ${recordRes.statusText}`;
+        }
+        throw new Error(errorMessage);
+      }
+      const recordData = await recordRes.json();
+      setRecord(recordData.record);
+
+      // 関連ファイルと検証結果の取得
+      const filesRes = await fetch(`/api/inspection-records/${recordId}/files`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+      });
+      
+      if (filesRes.ok) {
+        const filesData = await filesRes.json();
+        // LLM検証結果があるファイルから検証結果を抽出
+        const validationResults = filesData.files
+          .filter((file: any) => file.llm_validation_result)
+          .map((file: any) => file.llm_validation_result);
+        setValidationResults(validationResults);
+      }
+
+    } catch (e: any) {
+      console.error('Record detail fetch error:', e);
+      toast.error(e.message || '詳細の取得に失敗しました');
+    } finally {
+      setLoading(false);
+    }
+  };
 
   useEffect(() => {
-    const fetchDetail = async () => {
-      try {
-        setLoading(true);
-        const { supabase } = await import('@/lib/supabase/client');
-        const { data: { session } } = await supabase.auth.getSession();
-        if (!session) throw new Error('認証が必要です');
-
-        console.log('Fetching inspection record detail for ID:', recordId);
-        const res = await fetch(`/api/inspection-records/${recordId}`, {
-          headers: { Authorization: `Bearer ${session.access_token}` },
-        });
-        console.log('Response status:', res.status);
-        
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({}));
-          console.error('API Error Response:', err);
-          throw new Error(err.error || '検査記録の取得に失敗しました');
-        }
-        const data = await res.json();
-        setRecord(data.record);
-      } catch (e: any) {
-        console.error('Record detail fetch error:', e);
-        toast.error(e.message || '詳細の取得に失敗しました');
-      } finally {
-        setLoading(false);
-      }
-    };
     fetchDetail();
   }, [recordId]);
+
+  // 承認処理
+  const handleApprove = async () => {
+    try {
+      setApproving(true);
+      
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('認証が必要です');
+
+      const response = await fetch(`/api/inspection-records/${recordId}/approve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ action: 'approve' }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || '承認に失敗しました');
+      }
+
+      toast.success('検査記録が承認されました');
+      fetchDetail(); // 最新データを再取得
+
+    } catch (error: any) {
+      console.error('Approval error:', error);
+      toast.error(`承認中にエラーが発生しました: ${error.message}`);
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  // 差し戻し処理
+  const handleReject = async () => {
+    try {
+      setApproving(true);
+      
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) throw new Error('認証が必要です');
+
+      const response = await fetch(`/api/inspection-records/${recordId}/approve`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ 
+          action: 'reject',
+          comments: '要修正項目があります'
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || '差し戻しに失敗しました');
+      }
+
+      toast.success('検査記録が差し戻されました');
+      fetchDetail(); // 最新データを再取得
+
+    } catch (error: any) {
+      console.error('Rejection error:', error);
+      toast.error(`差し戻し中にエラーが発生しました: ${error.message}`);
+    } finally {
+      setApproving(false);
+    }
+  };
+
+  // 編集完了時のコールバック
+  const handleEditComplete = () => {
+    setIsEditing(false);
+    fetchDetail(); // 最新データを再取得
+  };
+
+  // 編集モードの場合は編集コンポーネントを表示
+  if (isEditing && record) {
+    return (
+      <div className="space-y-4">
+        <div className="flex items-center justify-between">
+          <Button variant="outline" onClick={onBack} size="sm">
+            <ArrowLeft className="h-4 w-4 mr-1" /> 戻る
+          </Button>
+        </div>
+        <InspectionDataEditor
+          recordId={recordId}
+          record={record}
+          onSave={handleEditComplete}
+          onCancel={() => setIsEditing(false)}
+        />
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-4">
@@ -53,6 +179,45 @@ export function InspectionRecordDetail({ recordId, onBack }: InspectionRecordDet
         <Button variant="outline" onClick={onBack} size="sm">
           <ArrowLeft className="h-4 w-4 mr-1" /> 戻る
         </Button>
+        <div className="flex gap-2">
+          {record && record.approval_status !== 'approved' && (
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => setIsEditing(true)}
+              disabled={loading}
+            >
+              <Edit3 className="h-4 w-4 mr-1" />
+              編集
+            </Button>
+          )}
+          {record && record.approval_status === 'pending' && (
+            <>
+              <Button
+                size="sm"
+                onClick={handleApprove}
+                disabled={approving}
+                className="bg-green-600 hover:bg-green-700"
+              >
+                {approving ? (
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                ) : (
+                  <CheckCircle className="h-4 w-4 mr-1" />
+                )}
+                承認
+              </Button>
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={handleReject}
+                disabled={approving}
+              >
+                <XCircle className="h-4 w-4 mr-1" />
+                差し戻し
+              </Button>
+            </>
+          )}
+        </div>
       </div>
 
       <Card>
@@ -236,10 +401,51 @@ export function InspectionRecordDetail({ recordId, onBack }: InspectionRecordDet
                   </div>
                 </div>
               )}
+
+              {/* 承認状態 */}
+              {record.approval_status && (
+                <div>
+                  <h3 className="text-lg font-semibold mb-3">承認状態</h3>
+                  <div className="flex items-center gap-4">
+                    <div>
+                      {record.approval_status === 'approved' && (
+                        <Badge className="bg-green-100 text-green-800 text-lg px-4 py-2">承認済み</Badge>
+                      )}
+                      {record.approval_status === 'rejected' && (
+                        <Badge className="bg-red-100 text-red-800 text-lg px-4 py-2">差し戻し</Badge>
+                      )}
+                      {record.approval_status === 'pending' && (
+                        <Badge className="bg-yellow-100 text-yellow-800 text-lg px-4 py-2">承認待ち</Badge>
+                      )}
+                    </div>
+                    {record.approved_at && (
+                      <div className="text-sm text-muted-foreground">
+                        承認日時: {new Date(record.approved_at).toLocaleString()}
+                      </div>
+                    )}
+                  </div>
+                  {record.rejection_reason && (
+                    <div className="mt-2 p-2 bg-red-50 rounded text-sm text-red-600">
+                      差し戻し理由: {record.rejection_reason}
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </CardContent>
       </Card>
+
+      {/* 検証結果表示 */}
+      {validationResults.length > 0 && (
+        <ValidationResultsDisplay
+          validationResults={validationResults}
+          recordId={recordId}
+          canApprove={record?.approval_status === 'pending'}
+          onApprove={handleApprove}
+          onReject={handleReject}
+        />
+      )}
     </div>
   );
 }

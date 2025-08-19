@@ -222,7 +222,39 @@ ${extractedText}
 材料検査成績表として、以下の項目を抽出してください：
 
 {
-  "material_grade": "材質"
+  "material_grade": "材質・規格（例: A5056TE-H112）",
+  "product_name": "製品名（例: アルミニウム合金）",
+  "issue_date": "発行年月日",
+  "customer": "需要家名",
+  "supplier": "注文主名",
+  "order_no": "御注文番号",
+  "work_no": "作業番号", 
+  "dimensions": {
+    "diameter": "直径（mm）",
+    "thickness": "厚み（mm）",
+    "length": "長さ（mm）"
+  },
+  "quantity": "数量",
+  "mass": "質量（kg）",
+  "chemical_composition": {
+    "Si": "シリコン含有率",
+    "Fe": "鉄含有率", 
+    "Cu": "銅含有率",
+    "Mn": "マンガン含有率",
+    "Mg": "マグネシウム含有率",
+    "Cr": "クロム含有率",
+    "Zn": "亜鉛含有率",
+    "Al": "アルミニウム含有率"
+  },
+  "tensile_properties": {
+    "tensile_strength": "引張強さ（N/mm²）",
+    "yield_strength": "耐力（N/mm²）", 
+    "elongation": "伸び（%）"
+  },
+  "inspection_results": {
+    "dimension": "寸法検査結果",
+    "appearance": "外観検査結果"
+  }
 }
 `;
 
@@ -232,22 +264,32 @@ ${extractedText}
 }
 
 /**
- * 信頼度計算（簡易版）
+ * 信頼度計算（改善版）
  */
 function calculateConfidence(extractedText: string, fileName: string): number {
   if (!extractedText || extractedText.trim().length === 0) {
-    return 0;
+    return 0.1; // 空でも最低限の信頼度を設定
   }
 
-  let confidence = 0.7; // ベース信頼度
+  let confidence = 0.5; // ベース信頼度を下げる
+
+  // テキストの長さによる加点
+  const textLength = extractedText.trim().length;
+  if (textLength > 50) confidence += 0.2;
+  if (textLength > 200) confidence += 0.1;
 
   // 日本語文字の存在確認
   if (/[\u3040-\u309F\u30A0-\u30FF\u4E00-\u9FAF]/.test(extractedText)) {
+    confidence += 0.15;
+  }
+
+  // 英数字の存在確認
+  if (/[a-zA-Z0-9]/.test(extractedText)) {
     confidence += 0.1;
   }
 
-  // 数値データの存在確認
-  if (/\d+/.test(extractedText)) {
+  // 数値データの存在確認（より厳密に）
+  if (/\d+\.?\d*/.test(extractedText)) {
     confidence += 0.1;
   }
 
@@ -256,35 +298,69 @@ function calculateConfidence(extractedText: string, fileName: string): number {
     confidence += 0.05;
   }
 
-  // 不明瞭マーカーの減点
-  const unclearMarkers = (extractedText.match(/\[不明瞭\]/g) || []).length;
-  confidence -= unclearMarkers * 0.05;
+  // 専門用語の存在確認
+  const technicalTerms = ['SUS', '検査', '成績', 'グレード', '材質', '容器', '番号', '規格'];
+  const foundTerms = technicalTerms.filter(term => extractedText.includes(term)).length;
+  confidence += foundTerms * 0.02;
 
-  return Math.max(0, Math.min(1, confidence));
+  // 不明瞭マーカーの減点を緩和
+  const unclearMarkers = (extractedText.match(/\[不明瞭\]/g) || []).length;
+  confidence -= unclearMarkers * 0.02;
+
+  return Math.max(0.1, Math.min(1, confidence)); // 最低10%は保証
 }
 
 /**
- * 構造化データの信頼度計算
+ * 構造化データの信頼度計算（改善版）
  */
 function calculateStructuringConfidence(
   data: any,
   fileType: string
 ): number {
-  let confidence = 0.5; // ベース信頼度
+  let confidence = 0.3; // ベース信頼度を下げる
+
+  // データが存在するかの基本チェック
+  if (!data || typeof data !== 'object') {
+    return 0.1;
+  }
 
   // 必須フィールドの存在確認
   if (fileType === 'inspection_report') {
-    if (data.grade) confidence += 0.2;
-    if (data.container_numbers && data.container_numbers.length > 0) confidence += 0.2;
-    if (data.specifications && data.specifications.length > 0) confidence += 0.1;
+    if (data.grade) confidence += 0.15;
+    if (data.container_numbers && data.container_numbers.length > 0) confidence += 0.15;
+    if (data.quantity && data.quantity > 0) confidence += 0.1;
+    if (data.product_name) confidence += 0.1;
+    if (data.material) confidence += 0.1;
+    if (data.specifications && data.specifications.length > 0) confidence += 0.15;
+    if (data.nondestructive_inspection) confidence += 0.05;
+    if (data.appearance) confidence += 0.05;
+    if (data.color_tone) confidence += 0.05;
   } else if (fileType === 'mill_sheet_list') {
-    if (data.mill_sheet_grade) confidence += 0.25;
-    if (data.mill_sheet_containers && data.mill_sheet_containers.length > 0) confidence += 0.25;
+    if (data.mill_sheet_grade) confidence += 0.3;
+    if (data.mill_sheet_containers && data.mill_sheet_containers.length > 0) confidence += 0.4;
   } else if (fileType === 'material_inspection_report') {
-    if (data.material_grade) confidence += 0.5;
+    if (data.material_grade) confidence += 0.2;
+    if (data.product_name) confidence += 0.1;
+    if (data.issue_date) confidence += 0.1;
+    if (data.customer) confidence += 0.1;
+    if (data.order_no) confidence += 0.1;
+    if (data.dimensions) confidence += 0.15;
+    if (data.chemical_composition) confidence += 0.15;
+    if (data.tensile_properties) confidence += 0.1;
   }
 
-  return Math.max(0, Math.min(1, confidence));
+  // 抽出されたフィールドの総数による加点
+  const extractedFields = Object.keys(data).filter(key => 
+    data[key] !== null && 
+    data[key] !== undefined && 
+    data[key] !== '' &&
+    key !== 'confidence_score' &&
+    key !== 'extraction_timestamp'
+  ).length;
+  
+  confidence += Math.min(0.1, extractedFields * 0.02);
+
+  return Math.max(0.1, Math.min(1, confidence)); // 最低10%は保証
 }
 
 /**

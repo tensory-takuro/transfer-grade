@@ -88,7 +88,11 @@ export async function PUT(
   { params }: { params: { id: string } }
 ) {
   try {
-    const { supabase, user } = await getSupabaseFromRequest(request);
+    const authResult = await getSupabaseFromRequest(request);
+    if (!authResult.supabase || !authResult.user) {
+      return NextResponse.json({ error: '認証されていません' }, { status: 401 });
+    }
+    const { supabase, user } = authResult;
 
     const recordId = params.id;
     const updateData = await request.json();
@@ -182,7 +186,11 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const { supabase, user } = await getSupabaseFromRequest(request);
+    const authResult = await getSupabaseFromRequest(request);
+    if (!authResult.supabase || !authResult.user) {
+      return NextResponse.json({ error: '認証されていません' }, { status: 401 });
+    }
+    const { supabase, user } = authResult;
 
     const recordId = params.id;
 
@@ -213,7 +221,7 @@ export async function DELETE(
         recordToDelete.uploaded_inspection_report_id,
         recordToDelete.uploaded_mill_sheet_list_id,
         recordToDelete.uploaded_material_inspection_report_id,
-      ].filter(Boolean);
+      ].filter((id): id is string => Boolean(id));
 
       if (fileIds.length > 0) {
         await supabase

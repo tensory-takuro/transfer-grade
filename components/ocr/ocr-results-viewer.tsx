@@ -8,6 +8,7 @@ import { Progress } from '@/components/ui/progress';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { InteractiveDocumentViewer } from './interactive-document-viewer';
 import { 
   Eye, 
   EyeOff, 
@@ -73,6 +74,7 @@ interface OCRProcessingResult {
   structured_data: StructuredData;
   processing_status: 'success' | 'partial' | 'failed';
   error_message?: string;
+  storage_path?: string; // ファイルのストレージパス
 }
 
 interface OCRResultsViewerProps {
@@ -90,6 +92,8 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
   const [selectedResult, setSelectedResult] = useState<string | null>(null);
   const [showRawText, setShowRawText] = useState(false);
   const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set());
+  const [documentViewerOpen, setDocumentViewerOpen] = useState(false);
+  const [selectedDocumentResult, setSelectedDocumentResult] = useState<OCRProcessingResult | null>(null);
 
   // ステータス別の統計
   const stats = {
@@ -106,6 +110,21 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
       newExpanded.add(sectionId);
     }
     setExpandedSections(newExpanded);
+  };
+
+  const openDocumentViewer = (result: OCRProcessingResult) => {
+    // storage_pathを追加（実際の実装では、APIから取得または結果に含める）
+    const resultWithPath = {
+      ...result,
+      storage_path: result.storage_path || `uploads/${result.file_id}/${result.filename}`,
+    };
+    setSelectedDocumentResult(resultWithPath);
+    setDocumentViewerOpen(true);
+  };
+
+  const closeDocumentViewer = () => {
+    setDocumentViewerOpen(false);
+    setSelectedDocumentResult(null);
   };
 
   const getStatusIcon = (status: string) => {
@@ -203,6 +222,15 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => openDocumentViewer(result)}
+                    className="h-8 w-8 p-0"
+                    title="文書を閲覧"
+                  >
+                    <Eye className="h-4 w-4" />
+                  </Button>
                   {getStatusIcon(result.processing_status)}
                   {getStatusBadge(result.processing_status)}
                 </div>
@@ -333,6 +361,15 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
           </Card>
         ))}
       </div>
+
+      {/* インタラクティブ文書閲覧ダイアログ */}
+      {selectedDocumentResult && (
+        <InteractiveDocumentViewer
+          result={selectedDocumentResult}
+          isOpen={documentViewerOpen}
+          onClose={closeDocumentViewer}
+        />
+      )}
     </div>
   );
 }
