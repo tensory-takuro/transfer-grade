@@ -7,13 +7,320 @@ export type Json =
   | Json[]
 
 export type Database = {
-  // Allows to automatically instanciate createClient with right options
+  // Allows to automatically instantiate createClient with right options
   // instead of createClient<Database, { PostgrestVersion: 'XX' }>(URL, KEY)
   __InternalSupabase: {
     PostgrestVersion: "13.0.4"
   }
   public: {
     Tables: {
+      acceptance_inspection_records: {
+        Row: {
+          appearance_result_abnormal: boolean | null
+          approval_status: string | null
+          approved_at: string | null
+          approved_by: string | null
+          assembly_drawing_no: string | null
+          color_tone_result_abnormal: boolean | null
+          container_serial_no: string | null
+          cover_ring_manufacturing_no: string | null
+          cover_ring_material_consistency: boolean | null
+          cover_ring_material_spec: string | null
+          created_at: string | null
+          dimension_drawing_no: string | null
+          dimension_result_abnormal: boolean | null
+          id: string
+          inspection_report_file_id: string | null
+          material_report_file_id: string | null
+          mill_sheet_file_id: string | null
+          ndt_result_abnormal: boolean | null
+          product_grade: string | null
+          quantity: number | null
+          rejection_reason: string | null
+          shell_flange_a_manufacturing_no: string | null
+          shell_flange_a_material_consistency: boolean | null
+          shell_flange_a_material_spec: string | null
+          shell_flange_b_manufacturing_no: string | null
+          shell_flange_b_material_consistency: boolean | null
+          shell_flange_b_material_spec: string | null
+          shell_manufacturing_no: string | null
+          shell_material_consistency: boolean | null
+          shell_material_spec: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          appearance_result_abnormal?: boolean | null
+          approval_status?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          assembly_drawing_no?: string | null
+          color_tone_result_abnormal?: boolean | null
+          container_serial_no?: string | null
+          cover_ring_manufacturing_no?: string | null
+          cover_ring_material_consistency?: boolean | null
+          cover_ring_material_spec?: string | null
+          created_at?: string | null
+          dimension_drawing_no?: string | null
+          dimension_result_abnormal?: boolean | null
+          id?: string
+          inspection_report_file_id?: string | null
+          material_report_file_id?: string | null
+          mill_sheet_file_id?: string | null
+          ndt_result_abnormal?: boolean | null
+          product_grade?: string | null
+          quantity?: number | null
+          rejection_reason?: string | null
+          shell_flange_a_manufacturing_no?: string | null
+          shell_flange_a_material_consistency?: boolean | null
+          shell_flange_a_material_spec?: string | null
+          shell_flange_b_manufacturing_no?: string | null
+          shell_flange_b_material_consistency?: boolean | null
+          shell_flange_b_material_spec?: string | null
+          shell_manufacturing_no?: string | null
+          shell_material_consistency?: boolean | null
+          shell_material_spec?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          appearance_result_abnormal?: boolean | null
+          approval_status?: string | null
+          approved_at?: string | null
+          approved_by?: string | null
+          assembly_drawing_no?: string | null
+          color_tone_result_abnormal?: boolean | null
+          container_serial_no?: string | null
+          cover_ring_manufacturing_no?: string | null
+          cover_ring_material_consistency?: boolean | null
+          cover_ring_material_spec?: string | null
+          created_at?: string | null
+          dimension_drawing_no?: string | null
+          dimension_result_abnormal?: boolean | null
+          id?: string
+          inspection_report_file_id?: string | null
+          material_report_file_id?: string | null
+          mill_sheet_file_id?: string | null
+          ndt_result_abnormal?: boolean | null
+          product_grade?: string | null
+          quantity?: number | null
+          rejection_reason?: string | null
+          shell_flange_a_manufacturing_no?: string | null
+          shell_flange_a_material_consistency?: boolean | null
+          shell_flange_a_material_spec?: string | null
+          shell_flange_b_manufacturing_no?: string | null
+          shell_flange_b_material_consistency?: boolean | null
+          shell_flange_b_material_spec?: string | null
+          shell_manufacturing_no?: string | null
+          shell_material_consistency?: boolean | null
+          shell_material_spec?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "acceptance_inspection_records_inspection_report_file_id_fkey"
+            columns: ["inspection_report_file_id"]
+            isOneToOne: false
+            referencedRelation: "uploaded_files"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acceptance_inspection_records_material_report_file_id_fkey"
+            columns: ["material_report_file_id"]
+            isOneToOne: false
+            referencedRelation: "uploaded_files"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "acceptance_inspection_records_mill_sheet_file_id_fkey"
+            columns: ["mill_sheet_file_id"]
+            isOneToOne: false
+            referencedRelation: "uploaded_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      acceptance_standards: {
+        Row: {
+          cover_ring_part_name: string | null
+          cover_ring_standard_material: string | null
+          created_at: string | null
+          created_by: string | null
+          dimension_a_frequency: string | null
+          dimension_a_method: string | null
+          dimension_a_range: Json | null
+          dimension_a_tolerance: Json | null
+          dimension_b_frequency: string | null
+          dimension_b_method: string | null
+          dimension_b_range: Json | null
+          dimension_b_tolerance: Json | null
+          dimension_c_frequency: string | null
+          dimension_c_method: string | null
+          dimension_c_range: Json | null
+          dimension_c_tolerance: Json | null
+          dimension_d_frequency: string | null
+          dimension_d_method: string | null
+          dimension_d_range: Json | null
+          dimension_d_tolerance: Json | null
+          dimension_e_frequency: string | null
+          dimension_e_method: string | null
+          dimension_e_range: Json | null
+          dimension_e_tolerance: Json | null
+          dimension_f_frequency: string | null
+          dimension_f_method: string | null
+          dimension_f_range: Json | null
+          dimension_f_tolerance: Json | null
+          dimension_g_frequency: string | null
+          dimension_g_method: string | null
+          dimension_g_range: Json | null
+          dimension_g_tolerance: Json | null
+          dimension_h_frequency: string | null
+          dimension_h_method: string | null
+          dimension_h_range: Json | null
+          dimension_h_tolerance: Json | null
+          dimension_i_frequency: string | null
+          dimension_i_method: string | null
+          dimension_i_range: Json | null
+          dimension_i_tolerance: Json | null
+          dimension_j_frequency: string | null
+          dimension_j_method: string | null
+          dimension_j_range: Json | null
+          dimension_j_tolerance: Json | null
+          hex_socket_bolt_part_name: string | null
+          hex_socket_bolt_standard_material: string | null
+          id: string
+          is_active: boolean | null
+          product_grade: string
+          shell_flange_part_name: string | null
+          shell_flange_standard_material: string | null
+          shell_part_name: string | null
+          shell_standard_material: string | null
+          standard_assembly_drawing: string | null
+          standard_dimension_drawing: string | null
+          updated_at: string | null
+          updated_by: string | null
+          version: number | null
+        }
+        Insert: {
+          cover_ring_part_name?: string | null
+          cover_ring_standard_material?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          dimension_a_frequency?: string | null
+          dimension_a_method?: string | null
+          dimension_a_range?: Json | null
+          dimension_a_tolerance?: Json | null
+          dimension_b_frequency?: string | null
+          dimension_b_method?: string | null
+          dimension_b_range?: Json | null
+          dimension_b_tolerance?: Json | null
+          dimension_c_frequency?: string | null
+          dimension_c_method?: string | null
+          dimension_c_range?: Json | null
+          dimension_c_tolerance?: Json | null
+          dimension_d_frequency?: string | null
+          dimension_d_method?: string | null
+          dimension_d_range?: Json | null
+          dimension_d_tolerance?: Json | null
+          dimension_e_frequency?: string | null
+          dimension_e_method?: string | null
+          dimension_e_range?: Json | null
+          dimension_e_tolerance?: Json | null
+          dimension_f_frequency?: string | null
+          dimension_f_method?: string | null
+          dimension_f_range?: Json | null
+          dimension_f_tolerance?: Json | null
+          dimension_g_frequency?: string | null
+          dimension_g_method?: string | null
+          dimension_g_range?: Json | null
+          dimension_g_tolerance?: Json | null
+          dimension_h_frequency?: string | null
+          dimension_h_method?: string | null
+          dimension_h_range?: Json | null
+          dimension_h_tolerance?: Json | null
+          dimension_i_frequency?: string | null
+          dimension_i_method?: string | null
+          dimension_i_range?: Json | null
+          dimension_i_tolerance?: Json | null
+          dimension_j_frequency?: string | null
+          dimension_j_method?: string | null
+          dimension_j_range?: Json | null
+          dimension_j_tolerance?: Json | null
+          hex_socket_bolt_part_name?: string | null
+          hex_socket_bolt_standard_material?: string | null
+          id?: string
+          is_active?: boolean | null
+          product_grade: string
+          shell_flange_part_name?: string | null
+          shell_flange_standard_material?: string | null
+          shell_part_name?: string | null
+          shell_standard_material?: string | null
+          standard_assembly_drawing?: string | null
+          standard_dimension_drawing?: string | null
+          updated_at?: string | null
+          updated_by?: string | null
+          version?: number | null
+        }
+        Update: {
+          cover_ring_part_name?: string | null
+          cover_ring_standard_material?: string | null
+          created_at?: string | null
+          created_by?: string | null
+          dimension_a_frequency?: string | null
+          dimension_a_method?: string | null
+          dimension_a_range?: Json | null
+          dimension_a_tolerance?: Json | null
+          dimension_b_frequency?: string | null
+          dimension_b_method?: string | null
+          dimension_b_range?: Json | null
+          dimension_b_tolerance?: Json | null
+          dimension_c_frequency?: string | null
+          dimension_c_method?: string | null
+          dimension_c_range?: Json | null
+          dimension_c_tolerance?: Json | null
+          dimension_d_frequency?: string | null
+          dimension_d_method?: string | null
+          dimension_d_range?: Json | null
+          dimension_d_tolerance?: Json | null
+          dimension_e_frequency?: string | null
+          dimension_e_method?: string | null
+          dimension_e_range?: Json | null
+          dimension_e_tolerance?: Json | null
+          dimension_f_frequency?: string | null
+          dimension_f_method?: string | null
+          dimension_f_range?: Json | null
+          dimension_f_tolerance?: Json | null
+          dimension_g_frequency?: string | null
+          dimension_g_method?: string | null
+          dimension_g_range?: Json | null
+          dimension_g_tolerance?: Json | null
+          dimension_h_frequency?: string | null
+          dimension_h_method?: string | null
+          dimension_h_range?: Json | null
+          dimension_h_tolerance?: Json | null
+          dimension_i_frequency?: string | null
+          dimension_i_method?: string | null
+          dimension_i_range?: Json | null
+          dimension_i_tolerance?: Json | null
+          dimension_j_frequency?: string | null
+          dimension_j_method?: string | null
+          dimension_j_range?: Json | null
+          dimension_j_tolerance?: Json | null
+          hex_socket_bolt_part_name?: string | null
+          hex_socket_bolt_standard_material?: string | null
+          id?: string
+          is_active?: boolean | null
+          product_grade?: string
+          shell_flange_part_name?: string | null
+          shell_flange_standard_material?: string | null
+          shell_part_name?: string | null
+          shell_standard_material?: string | null
+          standard_assembly_drawing?: string | null
+          standard_dimension_drawing?: string | null
+          updated_at?: string | null
+          updated_by?: string | null
+          version?: number | null
+        }
+        Relationships: []
+      }
       audit_logs: {
         Row: {
           action: string
@@ -53,6 +360,101 @@ export type Database = {
         }
         Relationships: []
       }
+      companies: {
+        Row: {
+          created_at: string | null
+          description: string | null
+          id: string
+          name: string
+          slug: string
+          updated_at: string | null
+        }
+        Insert: {
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          slug: string
+          updated_at?: string | null
+        }
+        Update: {
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          slug?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
+      inspection_reports: {
+        Row: {
+          appearance_inspection_result: string | null
+          assembly_drawing_no: string | null
+          color_tone_inspection_result: string | null
+          container_serial_no_text: string | null
+          created_at: string | null
+          declared_quantity: number | null
+          dimension_drawing_no: string | null
+          file_name: string | null
+          id: string
+          measurements: Json | null
+          ndt_inspection_result: string | null
+          ocr_confidence_score: number | null
+          ocr_processing_status: string | null
+          product_grade: string | null
+          raw_ocr_text: string | null
+          source_file_id: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          appearance_inspection_result?: string | null
+          assembly_drawing_no?: string | null
+          color_tone_inspection_result?: string | null
+          container_serial_no_text?: string | null
+          created_at?: string | null
+          declared_quantity?: number | null
+          dimension_drawing_no?: string | null
+          file_name?: string | null
+          id?: string
+          measurements?: Json | null
+          ndt_inspection_result?: string | null
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          product_grade?: string | null
+          raw_ocr_text?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          appearance_inspection_result?: string | null
+          assembly_drawing_no?: string | null
+          color_tone_inspection_result?: string | null
+          container_serial_no_text?: string | null
+          created_at?: string | null
+          declared_quantity?: number | null
+          dimension_drawing_no?: string | null
+          file_name?: string | null
+          id?: string
+          measurements?: Json | null
+          ndt_inspection_result?: string | null
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          product_grade?: string | null
+          raw_ocr_text?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "inspection_reports_source_file_id_fkey"
+            columns: ["source_file_id"]
+            isOneToOne: false
+            referencedRelation: "uploaded_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       master_data: {
         Row: {
           category: string
@@ -83,159 +485,232 @@ export type Database = {
         }
         Relationships: []
       }
-      receipt_inspection_records: {
+      material_inspection_reports: {
         Row: {
-          appearance_ok: boolean | null
-          color_tone_ok: boolean | null
-          comments: string | null
-          container_no_end: string | null
-          container_no_start: string | null
-          covering_material_match: boolean | null
-          covering_material_mill_sheet: string | null
-          covering_material_record: string | null
-          created_at: string
-          dimension_frequency_match: boolean | null
-          dimension_method_match: boolean | null
-          dimension_results_pass: boolean | null
-          dimension_spec_match: boolean | null
-          drawing_no_assembly_part: string | null
-          drawing_no_dimension: string | null
-          drawing_no_match: boolean | null
-          flange_a_material_match: boolean | null
-          flange_a_material_mill_sheet: string | null
-          flange_a_material_record: string | null
-          flange_b_material_match: boolean | null
-          flange_b_material_mill_sheet: string | null
-          flange_b_material_record: string | null
-          grade_match: boolean | null
+          chemical_composition: Json | null
+          created_at: string | null
           id: string
-          inspected_grade: string | null
-          mill_sheet_container_match: boolean | null
-          mill_sheet_grade_match: boolean | null
-          nondestructive_inspection_ok: boolean | null
-          overall_pass_fail: boolean | null
-          product_name: string | null
-          quantity_inspected: number | null
-          receipt_date: string | null
-          record_no: string
-          shell_material_match: boolean | null
-          shell_material_mill_sheet: string | null
-          shell_material_record: string | null
-          shell_mill_sheet_no: string | null
-          standard_grade: string | null
-          updated_at: string
-          uploaded_inspection_report_id: string | null
-          uploaded_material_inspection_report_id: string | null
-          uploaded_mill_sheet_list_id: string | null
+          manufacturing_no: string | null
+          mechanical_properties: Json | null
+          ocr_confidence_score: number | null
+          ocr_processing_status: string | null
+          part_name: string | null
+          product_spec: string | null
+          raw_ocr_text: string | null
+          source_file_id: string | null
+          updated_at: string | null
         }
         Insert: {
-          appearance_ok?: boolean | null
-          color_tone_ok?: boolean | null
-          comments?: string | null
-          container_no_end?: string | null
-          container_no_start?: string | null
-          covering_material_match?: boolean | null
-          covering_material_mill_sheet?: string | null
-          covering_material_record?: string | null
-          created_at?: string
-          dimension_frequency_match?: boolean | null
-          dimension_method_match?: boolean | null
-          dimension_results_pass?: boolean | null
-          dimension_spec_match?: boolean | null
-          drawing_no_assembly_part?: string | null
-          drawing_no_dimension?: string | null
-          drawing_no_match?: boolean | null
-          flange_a_material_match?: boolean | null
-          flange_a_material_mill_sheet?: string | null
-          flange_a_material_record?: string | null
-          flange_b_material_match?: boolean | null
-          flange_b_material_mill_sheet?: string | null
-          flange_b_material_record?: string | null
-          grade_match?: boolean | null
+          chemical_composition?: Json | null
+          created_at?: string | null
           id?: string
-          inspected_grade?: string | null
-          mill_sheet_container_match?: boolean | null
-          mill_sheet_grade_match?: boolean | null
-          nondestructive_inspection_ok?: boolean | null
-          overall_pass_fail?: boolean | null
-          product_name?: string | null
-          quantity_inspected?: number | null
-          receipt_date?: string | null
-          record_no: string
-          shell_material_match?: boolean | null
-          shell_material_mill_sheet?: string | null
-          shell_material_record?: string | null
-          shell_mill_sheet_no?: string | null
-          standard_grade?: string | null
-          updated_at?: string
-          uploaded_inspection_report_id?: string | null
-          uploaded_material_inspection_report_id?: string | null
-          uploaded_mill_sheet_list_id?: string | null
+          manufacturing_no?: string | null
+          mechanical_properties?: Json | null
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          part_name?: string | null
+          product_spec?: string | null
+          raw_ocr_text?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
         }
         Update: {
-          appearance_ok?: boolean | null
-          color_tone_ok?: boolean | null
-          comments?: string | null
-          container_no_end?: string | null
-          container_no_start?: string | null
-          covering_material_match?: boolean | null
-          covering_material_mill_sheet?: string | null
-          covering_material_record?: string | null
-          created_at?: string
-          dimension_frequency_match?: boolean | null
-          dimension_method_match?: boolean | null
-          dimension_results_pass?: boolean | null
-          dimension_spec_match?: boolean | null
-          drawing_no_assembly_part?: string | null
-          drawing_no_dimension?: string | null
-          drawing_no_match?: boolean | null
-          flange_a_material_match?: boolean | null
-          flange_a_material_mill_sheet?: string | null
-          flange_a_material_record?: string | null
-          flange_b_material_match?: boolean | null
-          flange_b_material_mill_sheet?: string | null
-          flange_b_material_record?: string | null
-          grade_match?: boolean | null
+          chemical_composition?: Json | null
+          created_at?: string | null
           id?: string
-          inspected_grade?: string | null
-          mill_sheet_container_match?: boolean | null
-          mill_sheet_grade_match?: boolean | null
-          nondestructive_inspection_ok?: boolean | null
-          overall_pass_fail?: boolean | null
-          product_name?: string | null
-          quantity_inspected?: number | null
-          receipt_date?: string | null
-          record_no?: string
-          shell_material_match?: boolean | null
-          shell_material_mill_sheet?: string | null
-          shell_material_record?: string | null
-          shell_mill_sheet_no?: string | null
-          standard_grade?: string | null
-          updated_at?: string
-          uploaded_inspection_report_id?: string | null
-          uploaded_material_inspection_report_id?: string | null
-          uploaded_mill_sheet_list_id?: string | null
+          manufacturing_no?: string | null
+          mechanical_properties?: Json | null
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          part_name?: string | null
+          product_spec?: string | null
+          raw_ocr_text?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
         }
         Relationships: [
           {
-            foreignKeyName: "receipt_inspection_records_uploaded_inspection_report_id_fkey"
-            columns: ["uploaded_inspection_report_id"]
+            foreignKeyName: "material_inspection_reports_source_file_id_fkey"
+            columns: ["source_file_id"]
             isOneToOne: false
             referencedRelation: "uploaded_files"
             referencedColumns: ["id"]
           },
+        ]
+      }
+      mill_sheet_lists: {
+        Row: {
+          container_no: string | null
+          cover_ring_no: string | null
+          created_at: string | null
+          id: string
+          ocr_confidence_score: number | null
+          ocr_processing_status: string | null
+          raw_ocr_text: string | null
+          shell_flange_a_no: string | null
+          shell_flange_b_no: string | null
+          shell_no: string | null
+          source_file_id: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          container_no?: string | null
+          cover_ring_no?: string | null
+          created_at?: string | null
+          id?: string
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          raw_ocr_text?: string | null
+          shell_flange_a_no?: string | null
+          shell_flange_b_no?: string | null
+          shell_no?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          container_no?: string | null
+          cover_ring_no?: string | null
+          created_at?: string | null
+          id?: string
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          raw_ocr_text?: string | null
+          shell_flange_a_no?: string | null
+          shell_flange_b_no?: string | null
+          shell_no?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
           {
-            foreignKeyName: "receipt_inspection_records_uploaded_material_inspection_re_fkey"
-            columns: ["uploaded_material_inspection_report_id"]
+            foreignKeyName: "mill_sheet_lists_source_file_id_fkey"
+            columns: ["source_file_id"]
             isOneToOne: false
             referencedRelation: "uploaded_files"
             referencedColumns: ["id"]
           },
+        ]
+      }
+      participants: {
+        Row: {
+          company_id: string | null
+          created_at: string | null
+          department: string | null
+          id: string
+          name: string
+          position: string | null
+          role: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          id?: string
+          name: string
+          position?: string | null
+          role?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          id?: string
+          name?: string
+          position?: string | null
+          role?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
           {
-            foreignKeyName: "receipt_inspection_records_uploaded_mill_sheet_list_id_fkey"
-            columns: ["uploaded_mill_sheet_list_id"]
+            foreignKeyName: "participants_company_id_fkey"
+            columns: ["company_id"]
             isOneToOne: false
-            referencedRelation: "uploaded_files"
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      system_config: {
+        Row: {
+          category: string
+          created_at: string | null
+          data_type: string
+          description: string | null
+          id: string
+          is_sensitive: boolean | null
+          key: string
+          updated_at: string | null
+          value: string
+        }
+        Insert: {
+          category: string
+          created_at?: string | null
+          data_type?: string
+          description?: string | null
+          id?: string
+          is_sensitive?: boolean | null
+          key: string
+          updated_at?: string | null
+          value: string
+        }
+        Update: {
+          category?: string
+          created_at?: string | null
+          data_type?: string
+          description?: string | null
+          id?: string
+          is_sensitive?: boolean | null
+          key?: string
+          updated_at?: string | null
+          value?: string
+        }
+        Relationships: []
+      }
+      themes: {
+        Row: {
+          background: string | null
+          category: string | null
+          company_id: string | null
+          created_at: string | null
+          description: string | null
+          id: string
+          name: string
+          purpose: string | null
+          refs: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          background?: string | null
+          category?: string | null
+          company_id?: string | null
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          purpose?: string | null
+          refs?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          background?: string | null
+          category?: string | null
+          company_id?: string | null
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          purpose?: string | null
+          refs?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "themes_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
             referencedColumns: ["id"]
           },
         ]
@@ -300,6 +775,98 @@ export type Database = {
           updated_at?: string
           uploaded_at?: string
           uploaded_by?: string | null
+        }
+        Relationships: []
+      }
+      user_profiles: {
+        Row: {
+          company_id: string | null
+          created_at: string | null
+          department: string | null
+          display_name: string | null
+          email: string
+          id: string
+          is_active: boolean | null
+          last_login_at: string | null
+          role: string
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          display_name?: string | null
+          email: string
+          id?: string
+          is_active?: boolean | null
+          last_login_at?: string | null
+          role?: string
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          display_name?: string | null
+          email?: string
+          id?: string
+          is_active?: boolean | null
+          last_login_at?: string | null
+          role?: string
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_user_profiles_company"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      validation_rules: {
+        Row: {
+          actions: Json
+          conditions: Json
+          created_at: string | null
+          created_by: string | null
+          description: string | null
+          id: string
+          is_active: boolean | null
+          priority: number | null
+          rule_name: string
+          rule_type: string
+          updated_at: string | null
+        }
+        Insert: {
+          actions: Json
+          conditions: Json
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          priority?: number | null
+          rule_name: string
+          rule_type: string
+          updated_at?: string | null
+        }
+        Update: {
+          actions?: Json
+          conditions?: Json
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          priority?: number | null
+          rule_name?: string
+          rule_type?: string
+          updated_at?: string | null
         }
         Relationships: []
       }

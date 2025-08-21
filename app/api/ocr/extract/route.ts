@@ -60,10 +60,15 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    const { file_id } = requestBody;
+    // フロントエンドからのリクエストフィールドを確認（fileId または file_id）
+    const file_id = requestBody.fileId || requestBody.file_id;
+    console.log('Received fileId:', requestBody.fileId);
+    console.log('Received file_id:', requestBody.file_id);
+    console.log('Final file_id:', file_id);
 
     if (!file_id) {
       console.error('ファイルIDが見つかりません:', requestBody);
+      console.error('Available keys:', Object.keys(requestBody));
       return NextResponse.json(
         { error: 'ファイルIDが指定されていません' },
         { status: 400 }

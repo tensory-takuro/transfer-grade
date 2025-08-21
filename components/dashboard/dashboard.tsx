@@ -2,194 +2,249 @@
 
 import { useAuth } from '@/components/auth/auth-provider';
 import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Upload, FileText, CheckCircle, XCircle, AlertCircle, Eye } from 'lucide-react';
-import { UploadManager } from '@/components/file-upload/upload-manager';
-import { OCRProcessor } from '@/components/ocr/ocr-processor';
-import { OCRResultsViewer } from '@/components/ocr/ocr-results-viewer';
-import { OCRResultsStatus } from '@/components/ocr/ocr-results-status';
-import { LLMValidator } from '@/components/llm/llm-validator';
-import { NewInspectionWizard } from '@/components/inspection/new-inspection-wizard';
-import { InspectionRecordsList } from '@/components/inspection/inspection-records-list';
-import { ProcessingStatus, ProcessingFile } from '@/components/workflow/processing-status';
-import { InspectionRecordDetail } from '@/components/inspection/inspection-record-detail';
+import { MasterDataDashboard } from '@/components/inspection/master-data-dashboard';
+import { AcceptanceRecordDetail } from '@/components/inspection/acceptance-record-detail';
+import { MasterDataEditor } from '@/components/inspection/master-data-editor';
 import { AdminDashboard } from '@/components/admin/admin-dashboard';
 import { useState } from 'react';
 
+interface AcceptanceRecord {
+  id: string;
+  record_title: string;
+  record_description: string | null;
+  product_grade: string | null;
+  container_serial_no: string | null;
+  quantity: number | null;
+  dimension_drawing_no: string | null;
+  assembly_drawing_no: string | null;
+  inspection_date: string | null;
+  inspector_name: string | null;
+  status: string;
+  ocr_status: string;
+  approval_status: string;
+  dimension_result_abnormal: boolean | null;
+  ndt_result_abnormal: boolean | null;
+  appearance_result_abnormal: boolean | null;
+  color_tone_result_abnormal: boolean | null;
+  inspection_report_file_id: string | null;
+  mill_sheet_file_id: string | null;
+  material_report_file_id: string | null;
+  created_at: string;
+  updated_at: string;
+  // 追加フィールド
+  shell_manufacturing_no?: string | null;
+  shell_material_spec?: string | null;
+  shell_material_consistency?: boolean | null;
+  shell_flange_a_manufacturing_no?: string | null;
+  shell_flange_a_material_spec?: string | null;
+  shell_flange_a_material_consistency?: boolean | null;
+  shell_flange_b_manufacturing_no?: string | null;
+  shell_flange_b_material_spec?: string | null;
+  shell_flange_b_material_consistency?: boolean | null;
+  cover_ring_manufacturing_no?: string | null;
+  cover_ring_material_spec?: string | null;
+  cover_ring_material_consistency?: boolean | null;
+  approved_by?: string | null;
+  approved_at?: string | null;
+  rejection_reason?: string | null;
+  ocr_processed_at?: string | null;
+}
+
+interface AcceptanceStandard {
+  id: string;
+  product_grade: string;
+  standard_dimension_drawing: string | null;
+  standard_assembly_drawing: string | null;
+  shell_part_name: string | null;
+  shell_standard_material: string | null;
+  shell_flange_part_name: string | null;
+  shell_flange_standard_material: string | null;
+  cover_ring_part_name: string | null;
+  cover_ring_standard_material: string | null;
+  dimension_a_method: string | null;
+  dimension_a_tolerance: any;
+  dimension_a_range: any;
+  dimension_a_frequency: string | null;
+  dimension_b_method: string | null;
+  dimension_b_tolerance: any;
+  dimension_b_range: any;
+  dimension_b_frequency: string | null;
+  is_active: boolean;
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export default function Dashboard() {
   const { user, signOut } = useAuth();
-  const [recentUploads, setRecentUploads] = useState<any[]>([]);
-  const [ocrResults, setOcrResults] = useState<any[]>([]);
-  const [llmResults, setLlmResults] = useState<any[]>([]);
-  const [processingFiles, setProcessingFiles] = useState<ProcessingFile[]>([]);
-  const [currentView, setCurrentView] = useState<'dashboard' | 'new-inspection' | 'inspection-list' | 'admin' | 'ocr-results' | string>('dashboard');
+  const [currentView, setCurrentView] = useState<'dashboard' | 'admin' | 'record-detail' | 'master-edit'>('dashboard');
+  const [selectedRecord, setSelectedRecord] = useState<AcceptanceRecord | null>(null);
+  const [selectedMaster, setSelectedMaster] = useState<AcceptanceStandard | null>(null);
 
-  // ファイルアップロード完了時のコールバック
-  const handleUploadComplete = (results: any[]) => {
-    console.log('Upload completed:', results);
-    setRecentUploads(prev => [...results, ...prev].slice(0, 5)); // 最新5件を保持
-    
-    // 処理ファイルリストに追加（進行状況追跡用）
-    const newProcessingFiles: ProcessingFile[] = results.map(result => ({
-      id: result.id || result.file_id,
-      filename: result.filename,
-      file_type: result.file_type,
-      upload_status: 'completed',
-      ocr_status: 'processing', // OCR処理が自動開始される
-      llm_status: 'pending',
-      record_status: 'pending',
-      overall_progress: 25, // アップロード完了で25%
-    }));
-    
-    setProcessingFiles(prev => [...newProcessingFiles, ...prev]);
+  // マスタデータから検査記録開始
+  const handleStartInspection = async (masterData: AcceptanceStandard) => {
+    try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証が必要です');
+      }
+
+      // マスタデータを基に新しい受入検査記録表を作成
+      const { data, error } = await supabase
+        .from('acceptance_inspection_records')
+        .insert({
+          record_title: `${masterData.product_grade} 受入検査記録 #${Date.now()}`,
+          record_description: `${masterData.product_grade}の受入検査記録表`,
+          product_grade: masterData.product_grade,
+          dimension_drawing_no: masterData.standard_dimension_drawing,
+          assembly_drawing_no: masterData.standard_assembly_drawing,
+          // マスタデータから材質情報を初期設定
+          shell_material_spec: masterData.shell_standard_material,
+          shell_flange_a_material_spec: masterData.shell_flange_standard_material,
+          shell_flange_b_material_spec: masterData.shell_flange_standard_material,
+          cover_ring_material_spec: masterData.cover_ring_standard_material,
+          // デフォルト値
+          shell_material_consistency: false,
+          shell_flange_a_material_consistency: false,
+          shell_flange_b_material_consistency: false,
+          cover_ring_material_consistency: false,
+          dimension_result_abnormal: false,
+          ndt_result_abnormal: false,
+          appearance_result_abnormal: false,
+          color_tone_result_abnormal: false,
+          status: 'draft',
+          ocr_status: 'pending',
+          approval_status: 'pending',
+          inspection_date: new Date().toISOString().split('T')[0],
+        })
+        .select()
+        .single();
+
+      if (error) {
+        throw new Error('検査記録の作成に失敗しました');
+      }
+
+      // 作成した記録表を選択して詳細画面に移動
+      setSelectedRecord(data as AcceptanceRecord);
+      setCurrentView('record-detail');
+
+    } catch (error: any) {
+      console.error('Inspection start error:', error);
+      alert(`検査記録作成エラー: ${error.message}`);
+    }
   };
 
-  // OCR処理完了時のコールバック
-  const handleOCRComplete = (results: any[]) => {
-    console.log('OCR completed:', results);
-    setOcrResults(results);
-    // OCR完了後、アップロード済みファイルのデータを更新
-    setRecentUploads(prev => 
-      prev.map(file => {
-        const ocrResult = results.find(r => r.file_id === file.id);
-        return ocrResult ? { ...file, ...ocrResult } : file;
-      })
-    );
+  // マスタデータ編集
+  const handleEditMaster = (masterData: AcceptanceStandard) => {
+    setSelectedMaster(masterData);
+    setCurrentView('master-edit');
   };
 
-  // OCR編集完了・LLM処理開始時のコールバック
-  const handleOCREditComplete = (results: any[]) => {
-    console.log('OCR editing completed, starting LLM:', results);
-    setOcrResults(results);
-    // 編集済みデータでLLM処理を自動開始
-    // この部分は実際のLLMコンポーネントとの連携で実装
+  // 新規マスタデータ作成
+  const handleNewMaster = () => {
+    setSelectedMaster(null);
+    setCurrentView('master-edit');
   };
 
-  // LLM検証完了時のコールバック
-  const handleLLMComplete = (results: any[]) => {
-    console.log('LLM validation completed:', results);
-    setLlmResults(results);
+  // 記録表更新時のコールバック
+  const handleRecordUpdate = (updatedRecord: AcceptanceRecord) => {
+    setSelectedRecord(updatedRecord);
   };
 
-  // 検査記録作成完了時のコールバック
-  const handleInspectionCreated = (record: any) => {
-    console.log('Inspection record created:', record);
+  // マスタデータ保存時のコールバック
+  const handleMasterSave = (updatedMaster: AcceptanceStandard) => {
     setCurrentView('dashboard');
-    // TODO: 統計データの更新
+    setSelectedMaster(null);
   };
-
-  // 検査記録表示コールバック
-  const handleViewRecord = (record: any) => {
-    setCurrentView(`record-${record.id}` as any);
-    // 仮のビューキーで詳細表示へ
-    (window as any).__selectedRecordId = record.id;
-  };
-
-  const handleEditRecord = (record: any) => {
-    console.log('Edit record:', record);
-    // TODO: 編集画面の実装
-  };
-
-  // ビュー切り替えに応じたコンテンツ表示
-  if (currentView === 'new-inspection') {
-    return (
-      <div className="p-4">
-        <NewInspectionWizard
-          onInspectionCreated={handleInspectionCreated}
-          onCancel={() => setCurrentView('dashboard')}
-        />
-      </div>
-    );
-  }
-
-  if (currentView === 'inspection-list') {
-    return (
-      <div className="p-4">
-        <InspectionRecordsList
-          onViewRecord={handleViewRecord}
-          onEditRecord={handleEditRecord}
-          onNewInspection={() => setCurrentView('new-inspection')}
-        />
-        <div className="mt-4">
-          <Button 
-            variant="outline" 
-            onClick={() => setCurrentView('dashboard')}
-          >
-            ダッシュボードに戻る
-          </Button>
-        </div>
-      </div>
-    );
-  }
-
-  // OCR結果確認画面
-  if (currentView === 'ocr-results') {
-    return (
-      <div className="min-h-screen bg-background">
-        {/* ヘッダー */}
-        <header className="border-b bg-white">
-          <div className="px-4 py-3 flex items-center justify-between">
-            <div>
-              <h1 className="text-lg font-semibold">OCR結果確認</h1>
-              <p className="text-sm text-muted-foreground">処理済みファイルのOCR結果を確認</p>
-            </div>
-            <Button 
-              variant="outline" 
-              onClick={() => setCurrentView('dashboard')}
-            >
-              ダッシュボードに戻る
-            </Button>
-          </div>
-        </header>
-        
-        <div className="p-4">
-          <OCRResultsStatus />
-        </div>
-      </div>
-    );
-  }
 
   // 管理画面
   if (currentView === 'admin') {
     return (
-      <div className="p-4">
-        <AdminDashboard onBack={() => setCurrentView('dashboard')} />
+      <div className="h-screen flex flex-col">
+        <header className="border-b bg-white px-4 py-3 flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-semibold">システム管理</h1>
+            <p className="text-sm text-muted-foreground">システム設定とデータ管理</p>
+          </div>
+          <div className="flex items-center gap-2">
+            <Button 
+              variant="outline" 
+              size="sm"
+              onClick={() => setCurrentView('dashboard')}
+            >
+              ダッシュボードに戻る
+            </Button>
+            <Button variant="outline" onClick={signOut} size="sm">
+              ログアウト
+            </Button>
+          </div>
+        </header>
+        <div className="flex-1">
+          <AdminDashboard onBack={() => setCurrentView('dashboard')} />
+        </div>
       </div>
     );
   }
 
-  // 詳細ビュー（簡易実装）
-  if (typeof currentView === 'string' && currentView.startsWith('record-')) {
-    const recordId = (window as any).__selectedRecordId as string;
+  // マスタデータ編集画面
+  if (currentView === 'master-edit') {
     return (
-      <div className="p-4">
-        <InspectionRecordDetail
-          recordId={recordId}
-          onBack={() => setCurrentView('inspection-list')}
+      <div className="h-screen flex flex-col">
+        <header className="border-b bg-white px-4 py-3 flex items-center justify-between">
+          <div>
+            <h1 className="text-lg font-semibold">
+              {selectedMaster ? 'マスタデータ編集' : '新規マスタデータ作成'}
+            </h1>
+            <p className="text-sm text-muted-foreground">受入規格標準書の管理</p>
+          </div>
+          <Button variant="outline" onClick={signOut} size="sm">
+            ログアウト
+          </Button>
+        </header>
+        <div className="flex-1 p-4 overflow-y-auto">
+          <MasterDataEditor
+            masterData={selectedMaster}
+            onSave={handleMasterSave}
+            onCancel={() => {
+              setCurrentView('dashboard');
+              setSelectedMaster(null);
+            }}
+            isNew={!selectedMaster}
+          />
+        </div>
+      </div>
+    );
+  }
+
+  // 受入検査記録表詳細画面
+  if (currentView === 'record-detail' && selectedRecord) {
+    return (
+      <div className="h-screen flex flex-col">
+        <AcceptanceRecordDetail
+          record={selectedRecord}
+          onBack={() => {
+            setCurrentView('dashboard');
+            setSelectedRecord(null);
+          }}
+          onRecordUpdate={handleRecordUpdate}
         />
       </div>
     );
   }
 
+  // メインダッシュボード（受入検査記録表一覧）
   return (
-    <div className="p-4">
+    <div className="h-screen flex flex-col">
       {/* ヘッダー */}
-      <header className="flex justify-between items-center mb-4 pb-2 border-b">
+      <header className="border-b bg-white px-4 py-3 flex items-center justify-between">
         <div>
-          <h1 className="text-lg-dense">受入れ検査自動化システム</h1>
-          <p className="text-xs-dense text-muted-foreground">
+          <h1 className="text-lg font-semibold">受入検査自動化システム</h1>
+          <p className="text-sm text-muted-foreground">
             ようこそ、{user?.email}さん
           </p>
         </div>
-        <div className="flex gap-2">
-                    <Button 
-            onClick={() => setCurrentView('ocr-results')}
-            variant="outline" 
-            size="sm"
-          >
-            OCR結果確認
-          </Button>
+        <div className="flex items-center gap-2">
           <Button 
             onClick={() => setCurrentView('admin')}
             variant="outline" 
@@ -203,239 +258,16 @@ export default function Dashboard() {
         </div>
       </header>
 
-      {/* ダッシュボード内容 */}
-      <div className="full-width-grid">
-        {/* メインコンテンツエリア */}
-        <div className="col-span-wide">
-          {/* 統計カード */}
-          <div className="grid grid-cols-4 gap-2 mb-4">
-            <Card className="info-dense">
-              <CardContent className="pt-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs-dense text-muted-foreground">今日の処理数</p>
-                    <p className="text-lg-dense">12</p>
-                  </div>
-                  <FileText className="h-4 w-4 text-muted-foreground" />
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="info-dense">
-              <CardContent className="pt-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs-dense text-muted-foreground">合格数</p>
-                    <p className="text-lg-dense text-green-600">9</p>
-                  </div>
-                  <CheckCircle className="h-4 w-4 text-green-600" />
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="info-dense">
-              <CardContent className="pt-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs-dense text-muted-foreground">不合格数</p>
-                    <p className="text-lg-dense text-red-600">2</p>
-                  </div>
-                  <XCircle className="h-4 w-4 text-red-600" />
-                </div>
-              </CardContent>
-            </Card>
-            
-            <Card className="info-dense">
-              <CardContent className="pt-2">
-                <div className="flex items-center justify-between">
-                  <div>
-                    <p className="text-xs-dense text-muted-foreground">処理中</p>
-                    <p className="text-lg-dense text-yellow-600">1</p>
-                  </div>
-                  <AlertCircle className="h-4 w-4 text-yellow-600" />
-                </div>
-              </CardContent>
-            </Card>
-          </div>
-
-                    {/* ファイルアップロードセクション */}
-          <div className="mb-4">
-            <UploadManager
-              onUploadComplete={handleUploadComplete}
-              maxFiles={10}
-            />
-          </div>
-
-          {/* 操作ガイド */}
-          {(processingFiles.length > 0 || ocrResults.length > 0) && (
-            <Card className="mb-4 border-blue-200 bg-blue-50">
-              <CardContent className="pt-4">
-                <div className="flex items-start gap-3">
-                  <Eye className="h-5 w-5 text-blue-600 mt-0.5 flex-shrink-0" />
-                  <div>
-                    <h4 className="font-medium text-blue-900 mb-1">OCR結果の閲覧方法</h4>
-                    <p className="text-sm text-blue-800">
-                      OCR処理が完了したファイルには <strong>目のボタン（👁️）</strong> が表示されます。
-                      このボタンをクリックすると、原本書類と抽出されたデータを並べて確認できます。
-                    </p>
-                    <p className="text-xs text-blue-700 mt-1">
-                      右側のデータ項目をクリックすると、左側の原本でその箇所がハイライト表示されます。
-                    </p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* 処理状況表示 */}
-          {processingFiles.length > 0 && (
-            <div className="mb-4">
-              <ProcessingStatus
-                files={processingFiles}
-                onRefresh={() => {
-                  // TODO: 実際の状況更新ロジック
-                  console.log('Refresh processing status');
-                }}
-                showDetailedProgress={true}
-              />
-            </div>
-          )}
-
-          {/* OCR処理セクション */}
-          {recentUploads.length > 0 && (
-            <div className="mb-4">
-              <OCRProcessor
-                uploadedFiles={recentUploads}
-                onProcessingComplete={handleOCRComplete}
-              />
-            </div>
-          )}
-
-          {/* OCR結果表示セクション */}
-          {ocrResults.length > 0 && (
-            <div className="mb-4">
-              <Card>
-                <CardHeader className="info-dense bg-blue-50">
-                  <CardTitle className="text-lg-dense flex items-center gap-2">
-                    <Eye className="h-5 w-5 text-blue-600" />
-                    OCR処理結果 - 文書閲覧可能
-                  </CardTitle>
-                  <CardDescription>
-                    目のボタン（👁️）をクリックして、原本書類と抽出データを確認できます
-                  </CardDescription>
-                </CardHeader>
-                <CardContent className="info-dense">
-                  <OCRResultsViewer 
-                    results={ocrResults} 
-                    onResultUpdate={() => {}} 
-                  />
-                </CardContent>
-              </Card>
-            </div>
-          )}
-
-          {/* LLM検証セクション */}
-          {ocrResults.length > 0 && (
-            <div className="mb-4">
-              <LLMValidator
-                uploadedFiles={recentUploads}
-                onValidationComplete={handleLLMComplete}
-              />
-            </div>
-          )}
-
-          {/* 最近の処理履歴 */}
-          <Card>
-            <CardHeader className="info-dense">
-              <CardTitle className="text-lg-dense">最近の処理履歴</CardTitle>
-            </CardHeader>
-            <CardContent className="info-dense">
-              <div className="space-y-2">
-                {[
-                  { id: 'R-2025-001', date: '2025-01-16', status: 'completed', result: 'pass' },
-                  { id: 'R-2025-002', date: '2025-01-16', status: 'completed', result: 'fail' },
-                  { id: 'R-2025-003', date: '2025-01-16', status: 'processing', result: null },
-                ].map((record) => (
-                  <div key={record.id} className="flex items-center justify-between p-2 border rounded">
-                    <div className="flex items-center gap-2">
-                      <span className="font-medium">{record.id}</span>
-                      <span className="text-xs-dense text-muted-foreground">{record.date}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      {record.status === 'processing' ? (
-                        <Badge variant="secondary">処理中</Badge>
-                      ) : record.result === 'pass' ? (
-                        <Badge className="bg-green-100 text-green-800">合格</Badge>
-                      ) : (
-                        <Badge className="bg-red-100 text-red-800">不合格</Badge>
-                      )}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* サイドバー */}
-        <div className="col-span-narrow">
-          <Card className="info-dense">
-            <CardHeader>
-              <CardTitle className="text-lg-dense">クイックアクション</CardTitle>
-            </CardHeader>
-            <CardContent className="dense-layout">
-              <Button 
-                className="w-full mb-2" 
-                size="sm"
-                onClick={() => setCurrentView('new-inspection')}
-              >
-                新規検査開始
-              </Button>
-              <Button 
-                className="w-full mb-2" 
-                variant="outline" 
-                size="sm"
-                onClick={() => setCurrentView('ocr-results')}
-              >
-                <Eye className="h-4 w-4 mr-2" />
-                OCR結果確認
-              </Button>
-              <Button 
-                className="w-full mb-2" 
-                variant="outline" 
-                size="sm"
-                onClick={() => setCurrentView('inspection-list')}
-              >
-                履歴検索
-              </Button>
-              <Button className="w-full mb-2" variant="outline" size="sm">レポート出力</Button>
-              <Button className="w-full" variant="outline" size="sm">設定</Button>
-            </CardContent>
-          </Card>
-
-          <Card className="info-dense mt-4">
-            <CardHeader>
-              <CardTitle className="text-lg-dense">システム状態</CardTitle>
-            </CardHeader>
-            <CardContent className="dense-layout">
-              <div className="space-y-2">
-                <div className="flex justify-between">
-                  <span className="text-xs-dense">AI-OCR</span>
-                  <Badge className="bg-green-100 text-green-800">正常</Badge>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-xs-dense">LLM</span>
-                  <Badge className="bg-green-100 text-green-800">正常</Badge>
-                </div>
-                <div className="flex justify-between">
-                  <span className="text-xs-dense">データベース</span>
-                  <Badge className="bg-green-100 text-green-800">正常</Badge>
-                </div>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+      {/* メインコンテンツ */}
+      <div className="flex-1 p-4 overflow-hidden">
+        <MasterDataDashboard
+          onStartInspection={handleStartInspection}
+          onEditMaster={handleEditMaster}
+          onNewMaster={handleNewMaster}
+        />
       </div>
     </div>
   );
 }
+
+

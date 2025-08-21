@@ -128,31 +128,71 @@ export async function generateStructuredData(
   fileType: 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report',
   fileName: string
 ): Promise<StructuredData> {
+  console.log('=== 構造化データ生成開始 ===');
+  console.log('ファイル名:', fileName);
+  console.log('ファイル種別:', fileType);
+  console.log('抽出テキスト長:', extractedText?.length || 0);
+  console.log('抽出テキストサンプル:', extractedText?.substring(0, 200) + '...');
+  
   try {
     // ファイル種別に応じた構造化プロンプト
     const structuringPrompt = getStructuringPrompt(fileType, extractedText);
+    console.log('使用するプロンプト長:', structuringPrompt.length);
     
+    console.log('Gemini API呼び出し開始...');
     const result = await model.generateContent(structuringPrompt);
     const response = await result.response;
     const structuredResponse = response.text();
+    
+    console.log('Gemini APIレスポンス受信');
+    console.log('レスポンス長:', structuredResponse?.length || 0);
+    console.log('レスポンスサンプル:', structuredResponse?.substring(0, 500) + '...');
 
-    // JSONパース試行
+    // JSONパース試行（改善版）
     try {
-      const parsedData = JSON.parse(structuredResponse);
-      return {
+      console.log('JSON抽出・パース開始...');
+      // レスポンスからJSON部分を抽出
+      const jsonMatch = structuredResponse.match(/\{[\s\S]*\}/);
+      if (!jsonMatch) {
+        console.error('JSONが見つかりません');
+        throw new Error('No JSON found in response');
+      }
+
+      console.log('抽出されたJSON:', jsonMatch[0].substring(0, 300) + '...');
+      const parsedData = JSON.parse(jsonMatch[0]);
+      console.log('JSON解析成功:', Object.keys(parsedData));
+      
+      // 必須フィールドの安全性チェック
+      const safeData = {
         ...parsedData,
+        grade: parsedData.grade || extractGradeFromText(extractedText) || '',
+        container_numbers: parsedData.container_numbers || extractContainerNumbersFromText(extractedText) || [],
+        quantity: parsedData.quantity || extractQuantityFromText(extractedText),
+        product_name: parsedData.product_name || extractProductNameFromText(extractedText) || '',
+        material: parsedData.material || extractMaterialFromText(extractedText) || '',
         confidence_score: calculateStructuringConfidence(parsedData, fileType),
         extraction_timestamp: new Date().toISOString(),
       };
+
+      console.log('構造化データ生成成功:', Object.keys(safeData));
+      console.log('信頼度スコア:', safeData.confidence_score);
+      return safeData;
     } catch (parseError) {
-      console.error('JSON parse error:', parseError);
+      console.error('=== JSON解析エラー ===');
+      console.error('エラー:', parseError);
+      console.error('元のレスポンス全体:', structuredResponse);
+      console.log('フォールバック処理に移行...');
       // フォールバック: 基本的な構造化データを返す
       return createFallbackStructuredData(extractedText, fileType);
     }
 
   } catch (error) {
-    console.error('Structuring error:', error);
-    return createFallbackStructuredData(extractedText, fileType);
+    console.error('=== 構造化データ生成エラー ===');
+    console.error('エラー:', error);
+    console.log('フォールバック処理実行...');
+    const fallbackData = createFallbackStructuredData(extractedText, fileType);
+    console.log('フォールバックデータ:', Object.keys(fallbackData));
+    return fallbackData;
   }
 }
 
@@ -177,29 +217,36 @@ ${extractedText}
       return basePrompt + `
 検査成績表として、以下の項目を抽出してください：
 
+特に重要な抽出ポイント：
+- グレード: NM-810FC, SUS304, SS400などの製品規格（文書タイトルに含まれることが多い）
+- 容器番号: 252296, 252297のような6桁数字の連番（全ての番号を配列で抽出）
+- 数量: 最大容器番号 - 最小容器番号 + 1 で計算（例: 252296-252305なら252305-252296+1=10個）
+
 {
-  "grade": "グレード（規格）",
-  "container_numbers": ["容器番号の配列"],
-  "quantity": "数量（本数）",
-  "dimension_drawing_no": "寸法測定箇所指定図番号",
-  "assembly_part_drawing_no": "組立・部品図番号",
+  "grade": "グレード（規格）- NM-810FC, SS400など",
+  "container_numbers": ["容器番号の配列 - 252296, 252297など"],
+  "quantity": "数量（本数）- 容器番号の個数または明記された数量",
+  "dimension_drawing_no": "寸法測定箇所指定図番号 - LQZ-A06NC2010E-00形式",
+  "assembly_part_drawing_no": "組立・部品図番号 - LQZ-A06NC2010B-00形式",
   "specifications": [
     {
-      "item": "測定項目名",
-      "specification": "規格",
-      "method": "測定法",
+      "item": "測定項目名（A, B, Cなど）",
+      "specification": "規格値",
+      "method": "測定法（ノギス、マイクロメーターなど）",
       "frequency": "検査頻度",
       "measured_value": "実測値",
       "tolerance": "公差"
     }
   ],
-  "nondestructive_inspection": "非破壊検査結果",
-  "appearance": "外観検査結果",
-  "color_tone": "色調検査結果",
+  "nondestructive_inspection": "非破壊検査結果（異常なし、良好など）",
+  "appearance": "外観検査結果（異常なし、良好など）",
+  "color_tone": "色調検査結果（異常なし、良好など）",
   "product_name": "品名",
   "material": "材質",
-  "issue_date": "発行日"
+  "issue_date": "発行日（2025/07/17形式）"
 }
+
+注意：nullではなく、必ず値を抽出してください。不明な場合は空文字""を使用してください。
 `;
 
     case 'mill_sheet_list':
@@ -370,34 +417,85 @@ function createFallbackStructuredData(
   extractedText: string,
   fileType: string
 ): StructuredData {
-  return {
+  console.log('=== フォールバック処理開始 ===');
+  console.log('ファイル種別:', fileType);
+  console.log('テキスト長:', extractedText?.length || 0);
+  
+  // 基本的なデータ抽出（ファイル種別に関係なく実行）
+  const extractedGrade = extractGradeFromText(extractedText) || '';
+  const extractedContainers = extractContainerNumbersFromText(extractedText) || [];
+  const extractedQuantity = extractQuantityFromText(extractedText) || undefined;
+  const extractedProductName = extractProductNameFromText(extractedText) || '';
+  const extractedMaterial = extractMaterialFromText(extractedText) || '';
+  
+  console.log('抽出結果:');
+  console.log('  - グレード:', extractedGrade);
+  console.log('  - 容器番号:', extractedContainers);
+  console.log('  - 数量:', extractedQuantity);
+  console.log('  - 製品名:', extractedProductName);
+  console.log('  - 材質:', extractedMaterial);
+  
+  const baseData = {
     confidence_score: 0.1, // 低い信頼度
     extraction_timestamp: new Date().toISOString(),
-    // 基本的な情報のみ
-    ...(fileType === 'inspection_report' && {
-      grade: extractGradeFromText(extractedText),
-      container_numbers: extractContainerNumbersFromText(extractedText),
-    }),
+    // 全ファイル種別で基本情報を抽出
+    grade: extractedGrade,
+    container_numbers: extractedContainers,
+    quantity: extractedQuantity,
+    product_name: extractedProductName,
+    material: extractedMaterial,
   };
+
+  // ファイル種別固有の処理
+  if (fileType === 'mill_sheet_list') {
+    return {
+      ...baseData,
+      mill_sheet_grade: baseData.grade,
+      mill_sheet_containers: baseData.container_numbers.map(num => ({
+        certificate_no: num,
+        part_type: 'SHELL'
+      }))
+    };
+  } else if (fileType === 'material_inspection_report') {
+    return {
+      ...baseData,
+      material_grade: baseData.grade,
+    };
+  }
+
+  return baseData;
 }
 
 /**
- * 簡易的なグレード抽出
+ * 簡易的なグレード抽出（改善版）
  */
 function extractGradeFromText(text: string): string | undefined {
   const gradePatterns = [
+    // 従来のパターン
     /グレード[：:\s]*([A-Z0-9\-]+)/i,
     /規格[：:\s]*([A-Z0-9\-]+)/i,
     /Grade[：:\s]*([A-Z0-9\-]+)/i,
+    // NM-810FC形式のパターン
+    /(NM-\d+[A-Z]*)/i,
+    // SUS, SS, A系のパターン
+    /(SUS\d+[A-Z\-]*)/i,
+    /(SS\d+[A-Z\-]*)/i,
+    /(A\d+[A-Z\-]*)/i,
+    // 検査成績書タイトルから抽出
+    /([A-Z]{2,}-\d+[A-Z]*)\s*検査成績/i,
+    // 最初の行にある製品グレード
+    /^([A-Z]{2,}-\d+[A-Z]*)/m,
   ];
 
   for (const pattern of gradePatterns) {
     const match = text.match(pattern);
     if (match) {
+      console.log('グレード抽出成功:', match[1].trim(), 'パターン:', pattern.source);
       return match[1].trim();
     }
   }
 
+  console.log('グレード抽出失敗 - テキストサンプル:', text.substring(0, 200));
   return undefined;
 }
 
@@ -408,4 +506,103 @@ function extractContainerNumbersFromText(text: string): string[] {
   const containerPattern = /([A-Z0-9]{6,12})/g;
   const matches = text.match(containerPattern);
   return matches ? [...new Set(matches)] : [];
+}
+
+/**
+ * 簡易的な数量抽出（改善版）
+ */
+function extractQuantityFromText(text: string): number | undefined {
+  const quantityPatterns = [
+    /数量[：:\s]*(\d+)/i,
+    /本数[：:\s]*(\d+)/i,
+    /(\d+)本/i,
+    /(\d+)個/i,
+    /Quantity[：:\s]*(\d+)/i,
+    // 容器番号の個数から推定（例: 252296-252305 = 10個）
+    /(\d{6})-(\d{6})/,
+  ];
+
+  for (const pattern of quantityPatterns) {
+    const match = text.match(pattern);
+    if (match) {
+      // 範囲指定の場合は個数を計算
+      if (pattern.source.includes('(\\d{6})-(\\d{6})')) {
+        const start = parseInt(match[1]);
+        const end = parseInt(match[2]);
+        const quantity = end - start + 1;
+        console.log('数量抽出成功（範囲計算）:', quantity, `(${start}-${end})`);
+        return quantity;
+      } else {
+        const quantity = parseInt(match[1], 10);
+        console.log('数量抽出成功:', quantity, 'パターン:', pattern.source);
+        return quantity;
+      }
+    }
+  }
+
+  // 容器番号の配列から推定（最大番号 - 最小番号 + 1）
+  const containerNumbers = extractContainerNumbersFromText(text);
+  if (containerNumbers.length > 0) {
+    const numericContainers = containerNumbers
+      .map(num => parseInt(num))
+      .filter(num => !isNaN(num))
+      .sort((a, b) => a - b);
+      
+    if (numericContainers.length > 1) {
+      const minNumber = numericContainers[0];
+      const maxNumber = numericContainers[numericContainers.length - 1];
+      const calculatedQuantity = maxNumber - minNumber + 1;
+      console.log('数量抽出成功（範囲計算）:', calculatedQuantity, `(${minNumber}-${maxNumber})`);
+      return calculatedQuantity;
+    } else if (numericContainers.length === 1) {
+      console.log('数量抽出成功（単一容器）:', 1);
+      return 1;
+    } else {
+      console.log('数量抽出成功（配列数）:', containerNumbers.length);
+      return containerNumbers.length;
+    }
+  }
+
+  console.log('数量抽出失敗');
+  return undefined;
+}
+
+/**
+ * 簡易的な製品名抽出
+ */
+function extractProductNameFromText(text: string): string | undefined {
+  const productPatterns = [
+    /品名[：:\s]*([^\n\r]+)/i,
+    /製品名[：:\s]*([^\n\r]+)/i,
+    /Product[：:\s]*([^\n\r]+)/i,
+  ];
+
+  for (const pattern of productPatterns) {
+    const match = text.match(pattern);
+    if (match) {
+      return match[1].trim();
+    }
+  }
+
+  return undefined;
+}
+
+/**
+ * 簡易的な材質抽出
+ */
+function extractMaterialFromText(text: string): string | undefined {
+  const materialPatterns = [
+    /材質[：:\s]*([^\n\r]+)/i,
+    /Material[：:\s]*([^\n\r]+)/i,
+    /(SUS\d+|SS\d+|A\d+[A-Z\-]*)/i,
+  ];
+
+  for (const pattern of materialPatterns) {
+    const match = text.match(pattern);
+    if (match) {
+      return match[1].trim();
+    }
+  }
+
+  return undefined;
 }

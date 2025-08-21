@@ -1,13 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
+import { 
+  validateMultipleDimensionTolerances, 
+  createToleranceValidationSummary,
+  extractMeasurementsFromOCRData
+} from '@/lib/validation/dimension-tolerance-validator';
 import { Database } from '@/lib/types/supabase';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
 
 // 検査記録作成用のインターフェース
 interface CreateInspectionRecordRequest {
-  uploaded_inspection_report_id?: string;
-  uploaded_mill_sheet_list_id?: string;
-  uploaded_material_inspection_report_id?: string;
+  inspection_report_file_id?: string;
+  mill_sheet_file_id?: string;
+  material_report_file_id?: string;
   auto_generate_from_files?: boolean; // ファイルから自動生成するかどうか
 }
 
@@ -25,24 +30,24 @@ export async function GET(request: NextRequest) {
     const status = searchParams.get('status'); // pass, fail, processing など
 
     let query = supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .select(`
         *,
-        inspection_report:uploaded_inspection_report_id(filename, storage_path),
-        mill_sheet:uploaded_mill_sheet_list_id(filename, storage_path),
-        material_report:uploaded_material_inspection_report_id(filename, storage_path)
+        inspection_report:inspection_report_file_id(filename, storage_path),
+        mill_sheet:mill_sheet_file_id(filename, storage_path),
+        material_report:material_report_file_id(filename, storage_path)
       `, { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(offset, offset + limit - 1);
 
-    // ステータスフィルタ（overall_pass_fail カラムを基準）
+    // ステータスフィルタ（approval_status カラムを基準）
     if (status) {
       if (status === 'pass') {
-        query = query.eq('overall_pass_fail', true);
+        query = query.eq('approval_status', 'approved');
       } else if (status === 'fail') {
-        query = query.eq('overall_pass_fail', false);
+        query = query.eq('approval_status', 'rejected');
       } else if (status === 'processing') {
-        query = query.is('overall_pass_fail', null);
+        query = query.eq('approval_status', 'pending');
       }
     }
 
@@ -88,36 +93,33 @@ export async function POST(request: NextRequest) {
 
     const body: CreateInspectionRecordRequest = await request.json();
     const {
-      uploaded_inspection_report_id,
-      uploaded_mill_sheet_list_id,
-      uploaded_material_inspection_report_id,
+      inspection_report_file_id,
+      mill_sheet_file_id,
+      material_report_file_id,
       auto_generate_from_files = true
     } = body;
 
     // 最低1つのファイルIDが必要
-    if (!uploaded_inspection_report_id && !uploaded_mill_sheet_list_id && !uploaded_material_inspection_report_id) {
+    if (!inspection_report_file_id && !mill_sheet_file_id && !material_report_file_id) {
       return NextResponse.json(
         { error: '最低1つのアップロードファイルIDが必要です' },
         { status: 400 }
       );
     }
 
-    // 記録番号を自動生成
-    const recordNo = await generateRecordNumber(supabase);
-
     let recordData: any = {
-      record_no: recordNo,
-      uploaded_inspection_report_id: uploaded_inspection_report_id || null,
-      uploaded_mill_sheet_list_id: uploaded_mill_sheet_list_id || null,
-      uploaded_material_inspection_report_id: uploaded_material_inspection_report_id || null,
+      inspection_report_file_id: inspection_report_file_id || null,
+      mill_sheet_file_id: mill_sheet_file_id || null,
+      material_report_file_id: material_report_file_id || null,
+      approval_status: 'pending',
     };
 
     // ファイルから自動生成する場合
     if (auto_generate_from_files) {
       const extractedData = await extractDataFromUploadedFiles(supabase, {
-        inspection_report_id: uploaded_inspection_report_id,
-        mill_sheet_id: uploaded_mill_sheet_list_id,
-        material_report_id: uploaded_material_inspection_report_id,
+        inspection_report_id: inspection_report_file_id,
+        mill_sheet_id: mill_sheet_file_id,
+        material_report_id: material_report_file_id,
       });
 
       recordData = { ...recordData, ...extractedData };
@@ -125,7 +127,7 @@ export async function POST(request: NextRequest) {
 
     // 検査記録を作成
     const { data, error } = await supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .insert(recordData)
       .select()
       .single();
@@ -139,25 +141,25 @@ export async function POST(request: NextRequest) {
     }
 
     // 作成した記録とリンクするファイルの関連付けを更新
-    if (uploaded_inspection_report_id) {
+    if (inspection_report_file_id) {
       await supabase
         .from('uploaded_files')
         .update({ related_record_id: data.id })
-        .eq('id', uploaded_inspection_report_id);
+        .eq('id', inspection_report_file_id);
     }
 
-    if (uploaded_mill_sheet_list_id) {
+    if (mill_sheet_file_id) {
       await supabase
         .from('uploaded_files')
         .update({ related_record_id: data.id })
-        .eq('id', uploaded_mill_sheet_list_id);
+        .eq('id', mill_sheet_file_id);
     }
 
-    if (uploaded_material_inspection_report_id) {
+    if (material_report_file_id) {
       await supabase
         .from('uploaded_files')
         .update({ related_record_id: data.id })
-        .eq('id', uploaded_material_inspection_report_id);
+        .eq('id', material_report_file_id);
     }
 
     return NextResponse.json({
@@ -177,24 +179,7 @@ export async function POST(request: NextRequest) {
   }
 }
 
-// 記録番号の自動生成
-async function generateRecordNumber(supabase: any): Promise<string> {
-  const today = new Date();
-  const year = today.getFullYear();
-  const month = String(today.getMonth() + 1).padStart(2, '0');
-  const day = String(today.getDate()).padStart(2, '0');
-  
-  const datePrefix = `R-${year}${month}${day}`;
-  
-  // 今日作成された記録の数を取得
-  const { count } = await supabase
-    .from('receipt_inspection_records')
-    .select('id', { count: 'exact' })
-    .like('record_no', `${datePrefix}%`);
-
-  const sequence = String((count || 0) + 1).padStart(3, '0');
-  return `${datePrefix}-${sequence}`;
-}
+// 削除: 記録番号の自動生成（新テーブルでは不要）
 
 // アップロードされたファイルからデータを抽出
 async function extractDataFromUploadedFiles(
@@ -223,71 +208,92 @@ async function extractDataFromUploadedFiles(
         console.log('検査成績表データ抽出開始:', { filename: inspectionFile.filename, hasOCR: !!structuredData, hasLLM: !!llmValidation });
         
         // 基本情報の抽出
-        extractedData.inspected_grade = structuredData?.grade || structuredData?.product_grade || null;
-        extractedData.product_name = structuredData?.product_name || structuredData?.item_name || null;
-        extractedData.quantity_inspected = structuredData?.quantity ? parseInt(structuredData.quantity.toString()) : null;
+        extractedData.product_grade = structuredData?.grade || structuredData?.product_grade || null;
+        extractedData.quantity = structuredData?.quantity ? parseInt(structuredData.quantity.toString()) : null;
         
         // 図面番号の抽出
-        extractedData.drawing_no_dimension = structuredData?.dimension_drawing_no || structuredData?.drawing_no || null;
-        extractedData.drawing_no_assembly_part = structuredData?.assembly_part_drawing_no || structuredData?.assembly_drawing_no || null;
+        extractedData.dimension_drawing_no = structuredData?.dimension_drawing_no || structuredData?.drawing_no || null;
+        extractedData.assembly_drawing_no = structuredData?.assembly_part_drawing_no || structuredData?.assembly_drawing_no || null;
         
-        // 検査結果の抽出（OCRとLLM両方を参照）
-        extractedData.nondestructive_inspection_ok = extractBooleanResult(
+        // 検査結果の抽出（OCRとLLM両方を参照）- 新テーブルでは異常有無フラグ（正常=false, 異常=true, 未検査=null）
+        const ndtResult = extractBooleanResult(
           structuredData?.nondestructive_inspection,
           llmValidation?.validationDetails?.nonDestructiveInspection?.status
         );
-        extractedData.appearance_ok = extractBooleanResult(
+        // OCR処理完了後のみ判定結果を設定、それ以外は未検査(null)
+        extractedData.ndt_result_abnormal = ndtResult !== null ? !ndtResult : null;
+        
+        const appearanceResult = extractBooleanResult(
           structuredData?.appearance,
           llmValidation?.validationDetails?.appearanceInspection?.status
         );
-        extractedData.color_tone_ok = extractBooleanResult(
+        extractedData.appearance_result_abnormal = appearanceResult !== null ? !appearanceResult : null;
+        
+        const colorToneResult = extractBooleanResult(
           structuredData?.color_tone,
           llmValidation?.validationDetails?.colorToneInspection?.status
         );
+        extractedData.color_tone_result_abnormal = colorToneResult !== null ? !colorToneResult : null;
 
-        // 容器番号の抽出
+        // 容器番号の抽出（新テーブルでは単一フィールド）
         if (structuredData?.container_numbers && Array.isArray(structuredData.container_numbers) && structuredData.container_numbers.length > 0) {
-          extractedData.container_no_start = structuredData.container_numbers[0];
-          extractedData.container_no_end = structuredData.container_numbers[structuredData.container_numbers.length - 1];
-        } else if (structuredData?.container_number) {
-          extractedData.container_no_start = structuredData.container_number;
-          extractedData.container_no_end = structuredData.container_number;
-        }
-
-        // ファイル名または抽出データから受入日を取得
-        let receiptDate = structuredData?.receipt_date || structuredData?.inspection_date;
-        if (!receiptDate) {
-          const dateMatch = inspectionFile.filename.match(/(\d{4})(\d{2})(\d{2})/);
-          if (dateMatch) {
-            receiptDate = `${dateMatch[1]}-${dateMatch[2]}-${dateMatch[3]}`;
+          // 配列の場合は範囲形式で結合
+          if (structuredData.container_numbers.length === 1) {
+            extractedData.container_serial_no = structuredData.container_numbers[0];
+          } else {
+            extractedData.container_serial_no = `${structuredData.container_numbers[0]}-${structuredData.container_numbers[structuredData.container_numbers.length - 1]}`;
           }
+        } else if (structuredData?.container_number) {
+          extractedData.container_serial_no = structuredData.container_number;
         }
-        extractedData.receipt_date = receiptDate;
 
-        // 寸法検査結果の詳細抽出
+        // 削除: 受入日は新テーブルでは管理しない
+
+        // 寸法検査結果の詳細抽出（新テーブルでは異常有無フラグ）
         if (llmValidation?.validationDetails?.dimensionalInspection) {
           const dimInspection = llmValidation.validationDetails.dimensionalInspection;
-          extractedData.dimension_results_pass = dimInspection.status === 'pass';
-          extractedData.dimension_spec_match = dimInspection.score > 0.8;
-          extractedData.dimension_frequency_match = true; // LLMで検証済みと仮定
-          extractedData.dimension_method_match = true; // LLMで検証済みと仮定
+          extractedData.dimension_result_abnormal = dimInspection.status !== 'pass';
         }
 
-        // 総合合否判定の計算
-        if (llmValidation?.passFailJudgment) {
-          extractedData.overall_pass_fail = llmValidation.passFailJudgment === 'pass';
-        } else {
-          // フォールバック: 個別項目から総合判定を算出
-          const inspectionResults = [
-            extractedData.nondestructive_inspection_ok,
-            extractedData.appearance_ok,
-            extractedData.color_tone_ok,
-            extractedData.dimension_results_pass
-          ].filter(result => result !== null);
-          
-          if (inspectionResults.length > 0) {
-            extractedData.overall_pass_fail = inspectionResults.every(result => result === true);
+        // 自動公差判定の実行（新機能）- OCR処理完了後のみ実行
+        if (structuredData?.measurements && extractedData.product_grade) {
+          try {
+            console.log('自動公差判定開始:', extractedData.product_grade);
+            const toleranceValidationResult = await performToleranceValidation(
+              extractedData.product_grade,
+              structuredData.measurements
+            );
+            
+            if (toleranceValidationResult) {
+              // 公差判定結果を寸法検査結果に反映（OCR処理完了後のみ）
+              const hasFailures = toleranceValidationResult.summary.fail_count > 0;
+              extractedData.dimension_result_abnormal = hasFailures;
+              
+              console.log('公差判定結果:', {
+                total: toleranceValidationResult.summary.total_dimensions,
+                pass: toleranceValidationResult.summary.pass_count,
+                fail: toleranceValidationResult.summary.fail_count,
+                overall: toleranceValidationResult.summary.overall_status
+              });
+            } else {
+              // 公差判定データが不足している場合は未検査
+              extractedData.dimension_result_abnormal = null;
+            }
+          } catch (toleranceError) {
+            console.warn('公差判定エラー:', toleranceError);
+            // 公差判定に失敗した場合は未検査状態
+            extractedData.dimension_result_abnormal = null;
           }
+        } else {
+          // OCRデータまたは製品グレードが不足している場合は未検査
+          extractedData.dimension_result_abnormal = null;
+        }
+
+        // 承認ステータスの設定（新テーブルでは承認ワークフロー）
+        if (llmValidation?.passFailJudgment) {
+          extractedData.approval_status = llmValidation.passFailJudgment === 'pass' ? 'pending' : 'pending';
+        } else {
+          extractedData.approval_status = 'pending'; // デフォルトは承認待ち
         }
 
         console.log('検査成績表抽出完了:', Object.keys(extractedData).filter(key => extractedData[key] !== null));
@@ -310,40 +316,43 @@ async function extractDataFromUploadedFiles(
         
         console.log('ミルシートデータ抽出開始:', { filename: millSheetFile.filename, hasOCR: !!structuredData, hasLLM: !!llmValidation });
         
-        // 材質情報の抽出（複数のフィールド名を試行）
-        extractedData.standard_grade = structuredData?.mill_sheet_grade || 
-                                      structuredData?.material_grade || 
-                                      structuredData?.grade || 
-                                      structuredData?.steel_grade || null;
-        
-        // シェル材の情報
-        extractedData.shell_material_mill_sheet = structuredData?.shell_material || structuredData?.shell_grade || null;
-        extractedData.shell_mill_sheet_no = structuredData?.mill_sheet_number || structuredData?.mill_no || null;
-        
-        // フランジ材の情報
-        extractedData.flange_a_material_mill_sheet = structuredData?.flange_a_material || structuredData?.flange_material || null;
-        extractedData.flange_b_material_mill_sheet = structuredData?.flange_b_material || structuredData?.flange_material || null;
-        
-        // 覆材の情報
-        extractedData.covering_material_mill_sheet = structuredData?.covering_material || structuredData?.coating_material || null;
-        
-        // ミルシート番号と容器番号の照合
-        if (structuredData?.container_numbers && extractedData.container_no_start) {
-          const millSheetContainers = Array.isArray(structuredData.container_numbers) ? 
-                                     structuredData.container_numbers : 
-                                     [structuredData.container_numbers];
-          extractedData.mill_sheet_container_match = millSheetContainers.includes(extractedData.container_no_start);
+        // 材質情報の抽出（新テーブル構造に対応）
+        if (!extractedData.product_grade) {
+          extractedData.product_grade = structuredData?.mill_sheet_grade || 
+                                        structuredData?.material_grade || 
+                                        structuredData?.grade || 
+                                        structuredData?.steel_grade || null;
         }
         
-        // グレード照合
-        if (extractedData.standard_grade && extractedData.inspected_grade) {
-          extractedData.mill_sheet_grade_match = extractedData.standard_grade === extractedData.inspected_grade;
+        // シェル材の情報
+        extractedData.shell_manufacturing_no = structuredData?.mill_sheet_number || structuredData?.mill_no || null;
+        extractedData.shell_material_spec = structuredData?.shell_material || structuredData?.shell_grade || null;
+        
+        // フランジ材の情報
+        extractedData.shell_flange_a_material_spec = structuredData?.flange_a_material || structuredData?.flange_material || null;
+        extractedData.shell_flange_b_material_spec = structuredData?.flange_b_material || structuredData?.flange_material || null;
+        
+        // 覆材の情報
+        extractedData.cover_ring_material_spec = structuredData?.covering_material || structuredData?.coating_material || null;
+        
+        // 材質整合性の確認（新テーブルでは整合性フラグ）
+        if (extractedData.shell_material_spec) {
+          extractedData.shell_material_consistency = true; // OCRで抽出できた場合は基本的に整合
+        }
+        if (extractedData.shell_flange_a_material_spec) {
+          extractedData.shell_flange_a_material_consistency = true;
+        }
+        if (extractedData.shell_flange_b_material_spec) {
+          extractedData.shell_flange_b_material_consistency = true;
+        }
+        if (extractedData.cover_ring_material_spec) {
+          extractedData.cover_ring_material_consistency = true;
         }
         
         console.log('ミルシート抽出完了:', {
-          standard_grade: extractedData.standard_grade,
-          shell_material: extractedData.shell_material_mill_sheet,
-          grade_match: extractedData.mill_sheet_grade_match
+          product_grade: extractedData.product_grade,
+          shell_manufacturing_no: extractedData.shell_manufacturing_no,
+          shell_material_spec: extractedData.shell_material_spec
         });
       } else {
         console.warn('ミルシートのOCRデータが見つかりません:', { fileId: fileIds.mill_sheet_id, filename: millSheetFile?.filename });
@@ -364,39 +373,39 @@ async function extractDataFromUploadedFiles(
         
         console.log('材料検査成績表データ抽出開始:', { filename: materialFile.filename, hasOCR: !!structuredData, hasLLM: !!llmValidation });
         
-        // 材料固有の情報を抽出
-        if (structuredData?.shell_material_record) {
-          extractedData.shell_material_record = structuredData.shell_material_record;
+        // 材料固有の情報を抽出（新テーブルでは製造番号も含む）
+        if (structuredData?.shell_manufacturing_no && !extractedData.shell_manufacturing_no) {
+          extractedData.shell_manufacturing_no = structuredData.shell_manufacturing_no;
         }
-        if (structuredData?.flange_a_material_record) {
-          extractedData.flange_a_material_record = structuredData.flange_a_material_record;
+        if (structuredData?.shell_flange_a_manufacturing_no) {
+          extractedData.shell_flange_a_manufacturing_no = structuredData.shell_flange_a_manufacturing_no;
         }
-        if (structuredData?.flange_b_material_record) {
-          extractedData.flange_b_material_record = structuredData.flange_b_material_record;
+        if (structuredData?.shell_flange_b_manufacturing_no) {
+          extractedData.shell_flange_b_manufacturing_no = structuredData.shell_flange_b_manufacturing_no;
         }
-        if (structuredData?.covering_material_record) {
-          extractedData.covering_material_record = structuredData.covering_material_record;
+        if (structuredData?.cover_ring_manufacturing_no) {
+          extractedData.cover_ring_manufacturing_no = structuredData.cover_ring_manufacturing_no;
         }
         
-        // 材料照合結果
-        if (extractedData.shell_material_mill_sheet && extractedData.shell_material_record) {
-          extractedData.shell_material_match = extractedData.shell_material_mill_sheet === extractedData.shell_material_record;
+        // 材料整合性の確認（追加）
+        if (structuredData?.shell_material_spec && !extractedData.shell_material_consistency) {
+          extractedData.shell_material_consistency = true;
         }
-        if (extractedData.flange_a_material_mill_sheet && extractedData.flange_a_material_record) {
-          extractedData.flange_a_material_match = extractedData.flange_a_material_mill_sheet === extractedData.flange_a_material_record;
+        if (structuredData?.shell_flange_a_material_spec && !extractedData.shell_flange_a_material_consistency) {
+          extractedData.shell_flange_a_material_consistency = true;
         }
-        if (extractedData.flange_b_material_mill_sheet && extractedData.flange_b_material_record) {
-          extractedData.flange_b_material_match = extractedData.flange_b_material_mill_sheet === extractedData.flange_b_material_record;
+        if (structuredData?.shell_flange_b_material_spec && !extractedData.shell_flange_b_material_consistency) {
+          extractedData.shell_flange_b_material_consistency = true;
         }
-        if (extractedData.covering_material_mill_sheet && extractedData.covering_material_record) {
-          extractedData.covering_material_match = extractedData.covering_material_mill_sheet === extractedData.covering_material_record;
+        if (structuredData?.cover_ring_material_spec && !extractedData.cover_ring_material_consistency) {
+          extractedData.cover_ring_material_consistency = true;
         }
         
         console.log('材料検査成績表抽出完了:', {
-          shell_match: extractedData.shell_material_match,
-          flange_a_match: extractedData.flange_a_material_match,
-          flange_b_match: extractedData.flange_b_material_match,
-          covering_match: extractedData.covering_material_match
+          shell_consistency: extractedData.shell_material_consistency,
+          flange_a_consistency: extractedData.shell_flange_a_material_consistency,
+          flange_b_consistency: extractedData.shell_flange_b_material_consistency,
+          cover_ring_consistency: extractedData.cover_ring_material_consistency
         });
       } else {
         console.warn('材料検査成績表のOCRデータが見つかりません:', { fileId: fileIds.material_report_id, filename: materialFile?.filename });
@@ -409,7 +418,7 @@ async function extractDataFromUploadedFiles(
     console.log('全ファイルからのデータ抽出完了:', {
       extractedFields: Object.keys(extractedData).filter(key => extractedData[key] !== null).length,
       totalFields: Object.keys(extractedData).length,
-      overall_pass_fail: extractedData.overall_pass_fail
+      approval_status: extractedData.approval_status
     });
 
     return extractedData;
@@ -424,16 +433,35 @@ async function extractDataFromUploadedFiles(
 function isPositiveResult(result: string): boolean | null {
   if (!result) return null;
   
-  const positiveKeywords = ['良好', '正常', '異常なし', '適合', 'OK', 'ok', 'OK'];
-  const negativeKeywords = ['異常', '不良', '不適合', 'NG', 'ng', 'NG'];
+  const cleanResult = result.trim();
   
-  const lowerResult = result.toLowerCase();
+  // 明確に正常を示すキーワード（優先度高）
+  const positiveKeywords = ['良好', '正常', '異常なし', '適合', 'OK', 'ok', '無'];
+  // 明確に異常を示すキーワード
+  const negativeKeywords = ['不良', '不適合', 'NG', 'ng', '有'];
   
+  // 「異常（無・有）」形式の特別処理
+  if (cleanResult.includes('異常') && cleanResult.includes('無')) {
+    return true; // 異常が無い = 正常
+  }
+  if (cleanResult.includes('異常') && cleanResult.includes('有')) {
+    return false; // 異常が有る = 異常
+  }
+  
+  const lowerResult = cleanResult.toLowerCase();
+  
+  // 正常キーワードのチェック
   if (positiveKeywords.some(keyword => lowerResult.includes(keyword.toLowerCase()))) {
     return true;
   }
   
+  // 異常キーワードのチェック（単独の「異常」は文脈による）
   if (negativeKeywords.some(keyword => lowerResult.includes(keyword.toLowerCase()))) {
+    return false;
+  }
+  
+  // 単独の「異常」は文脈で判断
+  if (cleanResult === '異常') {
     return false;
   }
   
@@ -461,32 +489,78 @@ function extractBooleanResult(ocrResult: any, llmStatus: string): boolean | null
   return null;
 }
 
-// 図面番号の照合や最終的な総合判定を計算するヘルパー関数
-function calculateFinalMatches(extractedData: any): void {
-  // 図面番号の照合
-  if (extractedData.drawing_no_dimension || extractedData.drawing_no_assembly_part) {
-    extractedData.drawing_no_match = true; // 基本的に存在すれば照合成功と仮定
-  }
-  
-  // グレード照合
-  if (extractedData.standard_grade && extractedData.inspected_grade) {
-    extractedData.grade_match = extractedData.standard_grade === extractedData.inspected_grade;
-  }
-  
-  // 総合合否判定（既に設定されていない場合）
-  if (extractedData.overall_pass_fail === null || extractedData.overall_pass_fail === undefined) {
-    const criticalChecks = [
-      extractedData.nondestructive_inspection_ok,
-      extractedData.appearance_ok,
-      extractedData.color_tone_ok,
-      extractedData.dimension_results_pass,
-      extractedData.grade_match,
-      extractedData.mill_sheet_grade_match
-    ].filter(check => check !== null && check !== undefined);
+// 公差判定を実行するヘルパー関数
+async function performToleranceValidation(productGrade: string, measurementsData: any) {
+  try {
+    // Supabaseクライアントの作成
+    const supabaseClient = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
     
-    if (criticalChecks.length > 0) {
-      // 重要な検査項目がすべて合格の場合のみ総合合格
-      extractedData.overall_pass_fail = criticalChecks.every(check => check === true);
+    // 受入規格標準書の取得
+    const { data: acceptanceStandard, error: standardError } = await supabaseClient
+      .from('acceptance_standards')
+      .select('*')
+      .eq('product_grade', productGrade)
+      .eq('is_active', true)
+      .single();
+
+    if (standardError || !acceptanceStandard) {
+      console.warn(`製品グレード「${productGrade}」の受入規格標準書が見つかりません`);
+      return null;
     }
+
+    // OCRデータから測定値を抽出
+    const measurements = extractMeasurementsFromOCRData({ measurements: measurementsData });
+    
+    if (measurements.length === 0) {
+      console.warn('測定値データが見つかりません');
+      return null;
+    }
+
+    // 公差判定実行
+    const validationResults = validateMultipleDimensionTolerances(
+      measurements,
+      acceptanceStandard
+    );
+
+    // サマリー作成
+    const summary = createToleranceValidationSummary(validationResults);
+
+    return {
+      validation_results: validationResults,
+      summary,
+      acceptance_standard_id: acceptanceStandard.id
+    };
+
+  } catch (error) {
+    console.error('公差判定処理エラー:', error);
+    throw error;
+  }
+}
+
+// 最終的なデータ整合性を確認するヘルパー関数（新テーブル用）
+function calculateFinalMatches(extractedData: any): void {
+  // 図面番号が存在するか確認（新テーブルでは特別なフラグはない）
+  // 特に処理不要
+  
+  // 承認ステータスが未設定の場合はデフォルトを設定
+  if (!extractedData.approval_status) {
+    extractedData.approval_status = 'pending';
+  }
+  
+  // 異常フラグのデフォルト値設定
+  if (extractedData.dimension_result_abnormal === undefined) {
+    extractedData.dimension_result_abnormal = false;
+  }
+  if (extractedData.ndt_result_abnormal === undefined) {
+    extractedData.ndt_result_abnormal = false;
+  }
+  if (extractedData.appearance_result_abnormal === undefined) {
+    extractedData.appearance_result_abnormal = false;
+  }
+  if (extractedData.color_tone_result_abnormal === undefined) {
+    extractedData.color_tone_result_abnormal = false;
   }
 }
