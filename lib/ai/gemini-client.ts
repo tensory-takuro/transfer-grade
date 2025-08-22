@@ -4,7 +4,25 @@ import { GoogleGenerativeAI } from '@google/generative-ai';
 const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
 // Vision-Pro モデルを使用（OCRに最適化）
-const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash-exp" });
+const model = genAI.getGenerativeModel({ 
+  model: "gemini-2.0-flash-exp",
+  generationConfig: {
+    temperature: 0.1, // 精度重視
+    topP: 0.8,
+    topK: 40,
+  }
+});
+
+// 高速処理用のモデル（簡略化）
+const fastModel = genAI.getGenerativeModel({ 
+  model: "gemini-2.0-flash-exp",
+  generationConfig: {
+    temperature: 0.0, // 最高精度
+    topP: 0.7,
+    topK: 20,
+    maxOutputTokens: 2048, // 出力を制限して高速化
+  }
+});
 
 export interface OCRResult {
   extractedText: string;
@@ -14,39 +32,61 @@ export interface OCRResult {
 }
 
 export interface StructuredData {
-  // 検査成績表から抽出される項目
-  grade?: string;
-  container_numbers?: string[];
-  quantity?: number;
-  dimension_drawing_no?: string;
-  assembly_part_drawing_no?: string;
-  specifications?: Array<{
-    item: string;
-    specification: string;
-    method: string;
-    frequency: string;
-    measured_value: string;
-    tolerance: string;
-  }>;
-  nondestructive_inspection?: string;
-  appearance?: string;
-  color_tone?: string;
-  product_name?: string;
-  material?: string;
-  issue_date?: string;
-  
-  // ミルシート一覧から抽出される項目
-  mill_sheet_grade?: string;
-  mill_sheet_containers?: Array<{
-    certificate_no: string;
-    part_type: string; // SHELL, SHELL FRANGE-A, etc.
-  }>;
-  
-  // 材料検査成績表から抽出される項目
-  material_grade?: string;
-  
+  // 共通項目
   confidence_score: number;
   extraction_timestamp: string;
+  extracted_text?: string;
+  
+  // 検査成績表から抽出される項目
+  product_grade?: string;
+  file_name?: string;
+  container_serial_no_text?: string;
+  declared_quantity?: number;
+  dimension_drawing_no?: string;
+  assembly_drawing_no?: string;
+  measurements?: Array<{
+    container_no: string;
+    A?: number;
+    B?: number;
+    C?: number;
+    D?: number;
+    E?: number;
+    F?: number;
+    G?: number;
+    H?: number;
+    I?: number;
+    J?: number;
+  }>;
+  ndt_inspection_result?: string;
+  appearance_inspection_result?: string;
+  color_tone_inspection_result?: string;
+  
+  // ミルシート一覧から抽出される項目
+  container_no?: string;
+  shell_no?: string;
+  shell_flange_a_no?: string;
+  shell_flange_b_no?: string;
+  cover_ring_no?: string;
+  
+  // 材料検査成績表から抽出される項目
+  product_spec?: string;
+  part_name?: string;
+  manufacturing_no?: string;
+  chemical_composition?: {
+    Si?: number;
+    Fe?: number;
+    Cu?: number;
+    Mn?: number;
+    Mg?: number;
+    Cr?: number;
+    Zn?: number;
+    Al?: number;
+  };
+  mechanical_properties?: {
+    tensile_strength?: number;
+    yield_strength?: number;
+    elongation?: number;
+  };
 }
 
 /**
@@ -121,6 +161,144 @@ export async function extractTextFromFile(
 }
 
 /**
+ * 高速OCR処理（1回のAPI呼び出しで完結）
+ */
+export async function extractStructuredDataDirectly(
+  fileBuffer: Buffer,
+  mimeType: string,
+  fileName: string,
+  fileType: 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report'
+): Promise<StructuredData> {
+  const startTime = Date.now();
+  
+  try {
+    if (!process.env.GEMINI_API_KEY) {
+      throw new Error('GEMINI_API_KEY is not configured');
+    }
+
+    // ファイル形式の確認
+    if (!['application/pdf', 'image/png', 'image/jpeg'].includes(mimeType)) {
+      throw new Error(`Unsupported file type: ${mimeType}`);
+    }
+
+    // 画像サイズの最適化（高速化のため）
+    const optimizedBuffer = await optimizeImageForOCR(fileBuffer, mimeType);
+    
+    // Gemini Vision APIに送信するためのデータ準備
+    const imagePart = {
+      inlineData: {
+        data: optimizedBuffer.toString('base64'),
+        mimeType: mimeType,
+      },
+    };
+
+    // 高速処理用の簡潔なプロンプト
+    const fastPrompt = getFastExtractionPrompt(fileType);
+
+    console.log('高速OCR処理開始:', fileName);
+    
+    // 1回のAPI呼び出しで構造化データを直接取得
+    const result = await fastModel.generateContent([fastPrompt, imagePart]);
+    const response = await result.response;
+    const structuredResponse = response.text();
+    
+    const processingTime = Date.now() - startTime;
+    console.log('高速OCR処理完了:', processingTime, 'ms');
+
+    // JSONパース
+    const jsonMatch = structuredResponse.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) {
+      throw new Error('構造化データのJSON解析に失敗');
+    }
+
+    const parsedData = JSON.parse(jsonMatch[0]);
+    
+    // ファイル種別に応じた安全性チェックと最終データ生成
+    const safeData: StructuredData = {
+      ...parsedData,
+      confidence_score: Math.min(0.9, Math.max(0.3, parsedData.confidence_score || 0.7)),
+      extraction_timestamp: new Date().toISOString(),
+      extracted_text: structuredResponse, // 元のレスポンスも保持
+    };
+
+    // ファイル種別に応じたデフォルト値設定
+    if (fileType === 'inspection_report') {
+      safeData.product_grade = safeData.product_grade || parsedData.grade || '';
+      safeData.measurements = safeData.measurements || [];
+    } else if (fileType === 'mill_sheet_list') {
+      safeData.container_no = safeData.container_no || '';
+      safeData.shell_no = safeData.shell_no || '';
+    } else if (fileType === 'material_inspection_report') {
+      safeData.product_spec = safeData.product_spec || '';
+      safeData.manufacturing_no = safeData.manufacturing_no || '';
+    }
+
+    console.log('高速OCR抽出成功:', Object.keys(safeData));
+    console.log('寸法データ件数:', safeData.measurements?.length || 0);
+    
+    return safeData;
+
+  } catch (error) {
+    console.error('高速OCR処理エラー:', error);
+    
+    // フォールバック: 従来の2段階処理
+    console.log('フォールバック: 従来処理に切り替え');
+    const ocrResult = await extractTextFromFile(fileBuffer, mimeType, fileName);
+    if (ocrResult.error) {
+      throw new Error(ocrResult.error);
+    }
+    
+    return await generateStructuredData(ocrResult.extractedText, fileType, fileName);
+  }
+}
+
+/**
+ * 高速処理用の簡潔なプロンプト生成
+ */
+function getFastExtractionPrompt(fileType: string): string {
+  if (fileType === 'inspection_report') {
+    return `
+この検査成績表から以下のJSONデータを抽出してください：
+
+{
+  "grade": "製品グレード",
+  "container_numbers": ["容器番号配列"],
+  "quantity": 数量,
+  "dimension_drawing_no": "寸法図面番号",
+  "assembly_part_drawing_no": "組立図面番号",
+  "measurements": [
+    {
+      "container_no": "容器番号",
+      "A": 測定値A,
+      "B": 測定値B,
+      "C": 測定値C,
+      "D": 測定値D,
+      "E": 測定値E,
+      "F": 測定値F,
+      "G": 測定値G,
+      "H": 測定値H,
+      "I": 測定値I,
+      "J": 測定値J
+    }
+  ],
+  "nondestructive_inspection": "非破壊検査結果",
+  "appearance": "外観検査結果",
+  "color_tone": "色調検査結果",
+  "product_name": "製品名"
+}
+
+重要：
+- 測定値がない箇所はnull
+- 容器番号は全て抽出
+- JSONのみ出力
+`;
+  }
+  
+  // 他のファイルタイプの簡潔プロンプトも追加可能
+  return `この文書から構造化データをJSON形式で抽出してください。`;
+}
+
+/**
  * 抽出されたテキストから構造化データを生成する
  */
 export async function generateStructuredData(
@@ -162,17 +340,32 @@ export async function generateStructuredData(
       const parsedData = JSON.parse(jsonMatch[0]);
       console.log('JSON解析成功:', Object.keys(parsedData));
       
-      // 必須フィールドの安全性チェック
-      const safeData = {
+      // ファイル種別に応じた安全性チェック
+      let safeData: StructuredData = {
         ...parsedData,
-        grade: parsedData.grade || extractGradeFromText(extractedText) || '',
-        container_numbers: parsedData.container_numbers || extractContainerNumbersFromText(extractedText) || [],
-        quantity: parsedData.quantity || extractQuantityFromText(extractedText),
-        product_name: parsedData.product_name || extractProductNameFromText(extractedText) || '',
-        material: parsedData.material || extractMaterialFromText(extractedText) || '',
         confidence_score: calculateStructuringConfidence(parsedData, fileType),
         extraction_timestamp: new Date().toISOString(),
+        extracted_text: extractedText,
       };
+
+      // ファイル種別に応じたフォールバック処理
+      if (fileType === 'inspection_report') {
+        safeData.product_grade = safeData.product_grade || parsedData.grade || extractGradeFromText(extractedText) || '';
+        safeData.container_serial_no_text = safeData.container_serial_no_text || (parsedData.container_numbers || extractContainerNumbersFromText(extractedText) || []).join(', ');
+        safeData.declared_quantity = safeData.declared_quantity || parsedData.quantity || extractQuantityFromText(extractedText);
+        safeData.measurements = safeData.measurements || parsedData.measurements || [];
+      } else if (fileType === 'mill_sheet_list') {
+        const extractedContainers = extractContainerNumbersFromText(extractedText) || [];
+        safeData.container_no = safeData.container_no || extractedContainers[0] || '';
+        safeData.shell_no = safeData.shell_no || '';
+        safeData.shell_flange_a_no = safeData.shell_flange_a_no || '';
+        safeData.shell_flange_b_no = safeData.shell_flange_b_no || '';
+        safeData.cover_ring_no = safeData.cover_ring_no || '';
+      } else if (fileType === 'material_inspection_report') {
+        safeData.product_spec = safeData.product_spec || extractGradeFromText(extractedText) || '';
+        safeData.part_name = safeData.part_name || extractProductNameFromText(extractedText) || '';
+        safeData.manufacturing_no = safeData.manufacturing_no || (extractContainerNumbersFromText(extractedText) || [])[0] || '';
+      }
 
       console.log('構造化データ生成成功:', Object.keys(safeData));
       console.log('信頼度スコア:', safeData.confidence_score);
@@ -215,94 +408,89 @@ ${extractedText}
   switch (fileType) {
     case 'inspection_report':
       return basePrompt + `
-検査成績表として、以下の項目を抽出してください：
-
-特に重要な抽出ポイント：
-- グレード: NM-810FC, SUS304, SS400などの製品規格（文書タイトルに含まれることが多い）
-- 容器番号: 252296, 252297のような6桁数字の連番（全ての番号を配列で抽出）
-- 数量: 最大容器番号 - 最小容器番号 + 1 で計算（例: 252296-252305なら252305-252296+1=10個）
+検査成績表として、以下の項目のみを抽出してください：
 
 {
-  "grade": "グレード（規格）- NM-810FC, SS400など",
-  "container_numbers": ["容器番号の配列 - 252296, 252297など"],
-  "quantity": "数量（本数）- 容器番号の個数または明記された数量",
-  "dimension_drawing_no": "寸法測定箇所指定図番号 - LQZ-A06NC2010E-00形式",
-  "assembly_part_drawing_no": "組立・部品図番号 - LQZ-A06NC2010B-00形式",
-  "specifications": [
+  "product_grade": "製品グレード（例: NM-810FC, SUS304）",
+  "file_name": "ファイル名",
+  "container_serial_no_text": "容器番号（OCR読み取りそのまま）",
+  "declared_quantity": "申告数量（本数）",
+  "dimension_drawing_no": "寸法測定箇所指定図番号",
+  "assembly_drawing_no": "組立・部品図番号",
+  "measurements": [
     {
-      "item": "測定項目名（A, B, Cなど）",
-      "specification": "規格値",
-      "method": "測定法（ノギス、マイクロメーターなど）",
-      "frequency": "検査頻度",
-      "measured_value": "実測値",
-      "tolerance": "公差"
+      "container_no": "容器番号",
+      "A": "寸法A測定値（数値またはnull）",
+      "B": "寸法B測定値（数値またはnull）",
+      "C": "寸法C測定値（数値またはnull）",
+      "D": "寸法D測定値（数値またはnull）",
+      "E": "寸法E測定値（数値またはnull）",
+      "F": "寸法F測定値（数値またはnull）",
+      "G": "寸法G測定値（数値またはnull）",
+      "H": "寸法H測定値（数値またはnull）",
+      "I": "寸法I測定値（数値またはnull）",
+      "J": "寸法J測定値（数値またはnull）"
     }
   ],
-  "nondestructive_inspection": "非破壊検査結果（異常なし、良好など）",
-  "appearance": "外観検査結果（異常なし、良好など）",
-  "color_tone": "色調検査結果（異常なし、良好など）",
-  "product_name": "品名",
-  "material": "材質",
-  "issue_date": "発行日（2025/07/17形式）"
+  "ndt_inspection_result": "非破壊検査結果（テキスト）",
+  "appearance_inspection_result": "外観検査結果（テキスト）",
+  "color_tone_inspection_result": "色調検査結果（テキスト）"
 }
 
-注意：nullではなく、必ず値を抽出してください。不明な場合は空文字""を使用してください。
+**注意事項：**
+- measurements配列は必ず含める（データがない場合は空配列[]）
+- 測定値は数値型で出力、データがない場合はnull
+- 検査結果は実際の記載内容をそのまま抽出
 `;
 
     case 'mill_sheet_list':
       return basePrompt + `
-ミルシート一覧として、以下の項目を抽出してください：
+ミルシート一覧表として、以下の項目のみを抽出してください：
 
 {
-  "mill_sheet_grade": "グレード",
-  "mill_sheet_containers": [
-    {
-      "certificate_no": "容器No (Certificate No.)",
-      "part_type": "部品種別 (SHELL, SHELL FRANGE-A, SHELL FRANGE-B, DOVER RNG等)"
-    }
-  ]
+  "container_no": "容器 No.",
+  "shell_no": "SHELL の No.",
+  "shell_flange_a_no": "SHELL FRANGE-A の No.",
+  "shell_flange_b_no": "SHELL FRANGE-B の No.", 
+  "cover_ring_no": "COVER RING の No."
 }
+
+**注意事項：**
+- 各部品の証明書番号や管理番号を正確に抽出
+- データが記載されていない場合はnullを設定
+- 容器番号に対応する各部品の番号を抽出
 `;
 
     case 'material_inspection_report':
       return basePrompt + `
-材料検査成績表として、以下の項目を抽出してください：
+材料検査成績表として、以下の項目のみを抽出してください：
 
 {
-  "material_grade": "材質・規格（例: A5056TE-H112）",
-  "product_name": "製品名（例: アルミニウム合金）",
-  "issue_date": "発行年月日",
-  "customer": "需要家名",
-  "supplier": "注文主名",
-  "order_no": "御注文番号",
-  "work_no": "作業番号", 
-  "dimensions": {
-    "diameter": "直径（mm）",
-    "thickness": "厚み（mm）",
-    "length": "長さ（mm）"
-  },
-  "quantity": "数量",
-  "mass": "質量（kg）",
+  "product_spec": "Product の規格",
+  "part_name": "部品名",
+  "manufacturing_no": "製造番号",
   "chemical_composition": {
-    "Si": "シリコン含有率",
-    "Fe": "鉄含有率", 
-    "Cu": "銅含有率",
-    "Mn": "マンガン含有率",
-    "Mg": "マグネシウム含有率",
-    "Cr": "クロム含有率",
-    "Zn": "亜鉛含有率",
-    "Al": "アルミニウム含有率"
+    "Si": "シリコン含有率（%）",
+    "Fe": "鉄含有率（%）",
+    "Cu": "銅含有率（%）",
+    "Mn": "マンガン含有率（%）",
+    "Mg": "マグネシウム含有率（%）",
+    "Cr": "クロム含有率（%）",
+    "Zn": "亜鉛含有率（%）",
+    "Al": "アルミニウム含有率（%）"
   },
-  "tensile_properties": {
+  "mechanical_properties": {
     "tensile_strength": "引張強さ（N/mm²）",
-    "yield_strength": "耐力（N/mm²）", 
+    "yield_strength": "耐力（N/mm²）",
     "elongation": "伸び（%）"
-  },
-  "inspection_results": {
-    "dimension": "寸法検査結果",
-    "appearance": "外観検査結果"
   }
 }
+
+**注意事項：**
+- 化学成分は数値で抽出（例: 0.25, 1.2）
+- 機械的性質も数値で抽出
+- データが記載されていない場合はnullを設定
+- 材質照合に必要な情報を重点的に抽出
 `;
 
     default:
@@ -371,29 +559,29 @@ function calculateStructuringConfidence(
     return 0.1;
   }
 
-  // 必須フィールドの存在確認
+  // 必須フィールドの存在確認（新しいフィールド名に対応）
   if (fileType === 'inspection_report') {
-    if (data.grade) confidence += 0.15;
-    if (data.container_numbers && data.container_numbers.length > 0) confidence += 0.15;
-    if (data.quantity && data.quantity > 0) confidence += 0.1;
-    if (data.product_name) confidence += 0.1;
-    if (data.material) confidence += 0.1;
-    if (data.specifications && data.specifications.length > 0) confidence += 0.15;
-    if (data.nondestructive_inspection) confidence += 0.05;
-    if (data.appearance) confidence += 0.05;
-    if (data.color_tone) confidence += 0.05;
+    if (data.product_grade) confidence += 0.15;
+    if (data.container_serial_no_text) confidence += 0.15;
+    if (data.declared_quantity && data.declared_quantity > 0) confidence += 0.1;
+    if (data.measurements && data.measurements.length > 0) confidence += 0.2; // 寸法データは重要
+    if (data.ndt_inspection_result) confidence += 0.1;
+    if (data.appearance_inspection_result) confidence += 0.1;
+    if (data.color_tone_inspection_result) confidence += 0.1;
+    if (data.dimension_drawing_no) confidence += 0.1;
+    if (data.assembly_drawing_no) confidence += 0.05;
   } else if (fileType === 'mill_sheet_list') {
-    if (data.mill_sheet_grade) confidence += 0.3;
-    if (data.mill_sheet_containers && data.mill_sheet_containers.length > 0) confidence += 0.4;
+    if (data.container_no) confidence += 0.2;
+    if (data.shell_no) confidence += 0.2;
+    if (data.shell_flange_a_no) confidence += 0.15;
+    if (data.shell_flange_b_no) confidence += 0.15;
+    if (data.cover_ring_no) confidence += 0.15;
   } else if (fileType === 'material_inspection_report') {
-    if (data.material_grade) confidence += 0.2;
-    if (data.product_name) confidence += 0.1;
-    if (data.issue_date) confidence += 0.1;
-    if (data.customer) confidence += 0.1;
-    if (data.order_no) confidence += 0.1;
-    if (data.dimensions) confidence += 0.15;
-    if (data.chemical_composition) confidence += 0.15;
-    if (data.tensile_properties) confidence += 0.1;
+    if (data.product_spec) confidence += 0.2;
+    if (data.part_name) confidence += 0.1;
+    if (data.manufacturing_no) confidence += 0.15;
+    if (data.chemical_composition) confidence += 0.2;
+    if (data.mechanical_properties) confidence += 0.15;
   }
 
   // 抽出されたフィールドの総数による加点
@@ -427,6 +615,7 @@ function createFallbackStructuredData(
   const extractedQuantity = extractQuantityFromText(extractedText) || undefined;
   const extractedProductName = extractProductNameFromText(extractedText) || '';
   const extractedMaterial = extractMaterialFromText(extractedText) || '';
+  const extractedMeasurements = extractMeasurementsFromText(extractedText) || [];
   
   console.log('抽出結果:');
   console.log('  - グレード:', extractedGrade);
@@ -434,32 +623,36 @@ function createFallbackStructuredData(
   console.log('  - 数量:', extractedQuantity);
   console.log('  - 製品名:', extractedProductName);
   console.log('  - 材質:', extractedMaterial);
+  console.log('  - 寸法データ:', extractedMeasurements.length, '件');
   
-  const baseData = {
+  // ファイル種別に応じた基本データ構築
+  let baseData: StructuredData = {
     confidence_score: 0.1, // 低い信頼度
     extraction_timestamp: new Date().toISOString(),
-    // 全ファイル種別で基本情報を抽出
-    grade: extractedGrade,
-    container_numbers: extractedContainers,
-    quantity: extractedQuantity,
-    product_name: extractedProductName,
-    material: extractedMaterial,
+    extracted_text: extractedText,
   };
 
-  // ファイル種別固有の処理
-  if (fileType === 'mill_sheet_list') {
-    return {
+  // ファイル種別に応じて適切なフィールドを設定
+  if (fileType === 'inspection_report') {
+    baseData = {
       ...baseData,
-      mill_sheet_grade: baseData.grade,
-      mill_sheet_containers: baseData.container_numbers.map(num => ({
-        certificate_no: num,
-        part_type: 'SHELL'
-      }))
+      product_grade: extractedGrade,
+      container_serial_no_text: extractedContainers.join(', '),
+      declared_quantity: extractedQuantity,
+      measurements: extractedMeasurements,
+    };
+  } else if (fileType === 'mill_sheet_list') {
+    baseData = {
+      ...baseData,
+      container_no: extractedContainers[0] || '',
+      shell_no: extractedGrade, // とりあえずグレードをシェル番号として設定
     };
   } else if (fileType === 'material_inspection_report') {
-    return {
+    baseData = {
       ...baseData,
-      material_grade: baseData.grade,
+      product_spec: extractedGrade,
+      part_name: extractedProductName,
+      manufacturing_no: extractedContainers[0] || '',
     };
   }
 
@@ -471,20 +664,27 @@ function createFallbackStructuredData(
  */
 function extractGradeFromText(text: string): string | undefined {
   const gradePatterns = [
-    // 従来のパターン
+    // ラベル付きパターン（最優先）
     /グレード[：:\s]*([A-Z0-9\-]+)/i,
+    /材質[：:\s]*([A-Z0-9\-]+)/i,
     /規格[：:\s]*([A-Z0-9\-]+)/i,
     /Grade[：:\s]*([A-Z0-9\-]+)/i,
-    // NM-810FC形式のパターン
-    /(NM-\d+[A-Z]*)/i,
-    // SUS, SS, A系のパターン
-    /(SUS\d+[A-Z\-]*)/i,
-    /(SS\d+[A-Z\-]*)/i,
-    /(A\d+[A-Z\-]*)/i,
+    /Material[：:\s]*([A-Z0-9\-]+)/i,
+    /品名[：:\s]*([A-Z0-9\-]+)/i,
+    // 具体的なグレード形式（高精度）
+    /(NM-\d+[A-Z]*)/i,                    // NM-810FC
+    /(SUS\d+[A-Z\-]*)/i,                  // SUS304, SUS316L
+    /(SS\d+[A-Z\-]*)/i,                   // SS400
+    /(A\d+[A-Z]{2,}[A-Z0-9\-]*)/i,       // A5052TD-H32, A5056TE-H112
+    /(A\d+[A-Z]+)/i,                      // A5052TD
     // 検査成績書タイトルから抽出
     /([A-Z]{2,}-\d+[A-Z]*)\s*検査成績/i,
-    // 最初の行にある製品グレード
+    /([A-Z0-9\-]{4,})\s*検査成績表/i,
+    // 文書の最初に記載されるパターン
     /^([A-Z]{2,}-\d+[A-Z]*)/m,
+    /^\s*([A-Z0-9\-]{4,})\s*$/m,
+    // より柔軟なパターン
+    /([A-Z]+\d+[A-Z\-]+)/i,
   ];
 
   for (const pattern of gradePatterns) {
@@ -605,4 +805,119 @@ function extractMaterialFromText(text: string): string | undefined {
   }
 
   return undefined;
+}
+
+/**
+ * 寸法測定データをテキストから抽出
+ */
+function extractMeasurementsFromText(text: string): Array<{
+  container_no: string;
+  A?: number;
+  B?: number;
+  C?: number;
+  D?: number;
+  E?: number;
+  F?: number;
+  G?: number;
+  H?: number;
+  I?: number;
+  J?: number;
+}> {
+  console.log('=== 寸法測定データ抽出開始 ===');
+  const measurements: Array<{
+    container_no: string;
+    A?: number; B?: number; C?: number; D?: number; E?: number;
+    F?: number; G?: number; H?: number; I?: number; J?: number;
+  }> = [];
+  
+  try {
+    // 表形式データのパターンを検索
+    const lines = text.split('\n');
+    let inMeasurementTable = false;
+    let headerFound = false;
+    
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i].trim();
+      
+      // 寸法測定表のヘッダーを検出
+      if (line.includes('容器') && line.includes('A') && line.includes('B')) {
+        headerFound = true;
+        inMeasurementTable = true;
+        console.log('寸法測定表ヘッダー検出:', line);
+        continue;
+      }
+      
+      // 測定データ行を処理
+      if (inMeasurementTable && headerFound) {
+        // 空行や非データ行で表終了を検出
+        if (!line || line.length < 5) {
+          inMeasurementTable = false;
+          continue;
+        }
+        
+        // 容器番号を含む行を検出
+        const containerMatch = line.match(/(\d{6}|\d{5})/); // 5-6桁の数字
+        if (containerMatch) {
+          const containerNo = containerMatch[1];
+          
+          // 同じ行または次の行から A～J の測定値を抽出
+          const measurementData: any = { container_no: containerNo };
+          
+          // 数値パターンを検索（小数点以下2桁まで）
+          const numberPattern = /(\d+\.?\d*)/g;
+          const numbers = line.match(numberPattern) || [];
+          
+          // 最初の数字は容器番号なのでスキップ
+          const dimensionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+          for (let j = 1; j < numbers.length && j <= dimensionKeys.length; j++) {
+            const value = parseFloat(numbers[j]);
+            if (!isNaN(value) && value > 0) {
+              measurementData[dimensionKeys[j-1]] = value;
+            }
+          }
+          
+          // 有効な測定データがある場合のみ追加
+          if (Object.keys(measurementData).length > 1) {
+            measurements.push(measurementData);
+            console.log('測定データ抽出:', containerNo, Object.keys(measurementData).length - 1, '項目');
+          }
+        }
+      }
+    }
+    
+    console.log('寸法測定データ抽出完了:', measurements.length, '容器');
+    return measurements;
+    
+  } catch (error) {
+    console.error('寸法測定データ抽出エラー:', error);
+    return [];
+  }
+}
+
+/**
+ * 画像をOCR処理用に最適化（高速化）
+ */
+async function optimizeImageForOCR(fileBuffer: Buffer, mimeType: string): Promise<Buffer> {
+  try {
+    // PDFの場合はそのまま返す
+    if (mimeType === 'application/pdf') {
+      return fileBuffer;
+    }
+
+    // 画像の場合は最適化を検討
+    // 現在は簡易実装：サイズが大きい場合のみ警告
+    const fileSizeMB = fileBuffer.length / (1024 * 1024);
+    
+    if (fileSizeMB > 10) {
+      console.warn(`大きな画像ファイル: ${fileSizeMB.toFixed(1)}MB - 処理時間が長くなる可能性があります`);
+    }
+    
+    // 将来的にはSharpライブラリなどで画像リサイズを実装可能
+    // 現在はそのまま返す
+    return fileBuffer;
+    
+  } catch (error) {
+    console.error('画像最適化エラー:', error);
+    return fileBuffer; // エラー時は元のファイルを返す
+  }
 }

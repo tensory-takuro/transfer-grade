@@ -9,6 +9,7 @@ import { Progress } from '@/components/ui/progress';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 import { 
   Eye, 
@@ -17,7 +18,9 @@ import {
   AlertTriangle,
   Image,
   FileText,
-  ArrowRight
+  ArrowRight,
+  Copy,
+  Search
 } from 'lucide-react';
 
 interface SimpleOCRPreviewProps {
@@ -42,29 +45,70 @@ interface OCRResult {
 }
 
 interface StructuredData {
-  // 検査成績表項目
-  grade?: string;
-  container_numbers?: string[];
-  quantity?: number;
+  // 共通項目
+  confidence_score: number;
+  extraction_timestamp: string;
+  extracted_text?: string;
+  
+  // 検査成績表項目（新旧両対応）
+  grade?: string; // 後方互換性
+  product_grade?: string; // 新フィールド
+  container_numbers?: string[]; // 後方互換性
+  container_serial_no_text?: string; // 新フィールド
+  quantity?: number; // 後方互換性
+  declared_quantity?: number; // 新フィールド
+  dimension_drawing_no?: string;
+  assembly_drawing_no?: string;
   product_name?: string;
   material?: string;
   nondestructive_inspection?: string;
   appearance?: string;
   color_tone?: string;
   issue_date?: string;
+  ndt_inspection_result?: string;
+  appearance_inspection_result?: string;
+  color_tone_inspection_result?: string;
+  
+  // 寸法測定データ
+  measurements?: Array<{
+    container_no: string;
+    A?: number;
+    B?: number;
+    C?: number;
+    D?: number;
+    E?: number;
+    F?: number;
+    G?: number;
+    H?: number;
+    I?: number;
+    J?: number;
+  }>;
   
   // ミルシート一覧項目
-  mill_sheet_grade?: string;
+  mill_sheet_grade?: string; // 後方互換性
+  container_no?: string; // 新フィールド
+  shell_no?: string; // 新フィールド
+  shell_flange_a_no?: string; // 新フィールド
+  shell_flange_b_no?: string; // 新フィールド
+  cover_ring_no?: string; // 新フィールド
   mill_sheet_containers?: Array<{
     certificate_no: string;
     part_type: string;
   }>;
+  // ミルシート製造番号情報
+  shell_manufacturing_no?: string;
+  shell_flange_a_manufacturing_no?: string;
+  shell_flange_b_manufacturing_no?: string;
+  cover_ring_manufacturing_no?: string;
   
   // 材料検査成績表項目
-  material_grade?: string;
-  
-  confidence_score: number;
-  extraction_timestamp: string;
+  material_grade?: string; // 後方互換性
+  product_spec?: string; // 新フィールド
+  part_name?: string; // 新フィールド
+  material_spec?: string;
+  manufacturing_no?: string;
+  chemical_composition?: any;
+  mechanical_properties?: any;
 }
 
 interface OCRProcessingResult {
@@ -90,6 +134,9 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [transferring, setTransferring] = useState(false);
   const [persistedResults, setPersistentResults] = useState<Map<string, OCRProcessingResult>>(new Map());
+  const [selectedFileType, setSelectedFileType] = useState<string>(file.file_type || '');
+  const [materialMatching, setMaterialMatching] = useState<any>(null);
+  const [manufacturingNumberTransfer, setManufacturingNumberTransfer] = useState<any>(null);
 
   // 画像URLを取得
   const loadImageUrl = useCallback(async () => {
@@ -161,7 +208,10 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
           'Content-Type': 'application/json',
           'Authorization': `Bearer ${session.access_token}`,
         },
-        body: JSON.stringify({ file_id: file.id }),
+        body: JSON.stringify({ 
+          file_id: file.id,
+          file_type: selectedFileType || file.file_type
+        }),
       });
 
       console.log('OCR API Response Status:', response.status);
@@ -250,6 +300,90 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
     }));
   }, [editedData]);
 
+  // 材質照合機能
+  const handleMaterialMatching = useCallback(async () => {
+    if (!editedData || selectedFileType !== 'material_inspection_report') return;
+
+    try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証セッションが見つかりません');
+      }
+
+      toast.info('材質照合を実行中...');
+
+      const response = await fetch('/api/inspection-reports/material-matching', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          material_spec: editedData.material_spec,
+          material_grade: editedData.material_grade,
+          manufacturing_no: editedData.manufacturing_no,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || '材質照合に失敗しました');
+      }
+
+      const result = await response.json();
+      setMaterialMatching(result);
+      toast.success('材質照合が完了しました');
+
+    } catch (error) {
+      console.error('材質照合エラー:', error);
+      toast.error(error instanceof Error ? error.message : '材質照合中にエラーが発生しました');
+    }
+  }, [editedData, selectedFileType]);
+
+  // 製造番号転記機能
+  const handleManufacturingNumberTransfer = useCallback(async () => {
+    if (!editedData || selectedFileType !== 'mill_sheet_list') return;
+
+    try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証セッションが見つかりません');
+      }
+
+      toast.info('製造番号転記を実行中...');
+
+      const response = await fetch('/api/inspection-reports/manufacturing-transfer', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          shell_manufacturing_no: editedData.shell_manufacturing_no,
+          shell_flange_a_manufacturing_no: editedData.shell_flange_a_manufacturing_no,
+          shell_flange_b_manufacturing_no: editedData.shell_flange_b_manufacturing_no,
+          cover_ring_manufacturing_no: editedData.cover_ring_manufacturing_no,
+          mill_sheet_containers: editedData.mill_sheet_containers,
+        }),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || '製造番号転記に失敗しました');
+      }
+
+      const result = await response.json();
+      setManufacturingNumberTransfer(result);
+      toast.success('製造番号転記が完了しました');
+
+    } catch (error) {
+      console.error('製造番号転記エラー:', error);
+      toast.error(error instanceof Error ? error.message : '製造番号転記中にエラーが発生しました');
+    }
+  }, [editedData, selectedFileType]);
+
   // 記録表への転記
   const handleTransferToRecord = useCallback(async () => {
     if (!editedData || !file) return;
@@ -314,23 +448,35 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
                   <span className="text-sm font-medium">OCR結果</span>
                 </div>
                 {!ocrResult && (
-                  <Button
-                    onClick={handleOCRProcess}
-                    disabled={processing}
-                    size="sm"
-                  >
-                    {processing ? (
-                      <>
-                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        処理中...
-                      </>
-                    ) : (
-                      <>
-                        <Eye className="mr-2 h-4 w-4" />
-                        OCR実行
-                      </>
-                    )}
-                  </Button>
+                  <div className="flex items-center gap-2">
+                    <Select value={selectedFileType} onValueChange={setSelectedFileType}>
+                      <SelectTrigger className="w-48">
+                        <SelectValue placeholder="ファイル種別を選択" />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value="inspection_report">検査成績表</SelectItem>
+                        <SelectItem value="mill_sheet_list">ミルシート一覧</SelectItem>
+                        <SelectItem value="material_inspection_report">材料検査成績表</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <Button
+                      onClick={handleOCRProcess}
+                      disabled={processing || !selectedFileType}
+                      size="sm"
+                    >
+                      {processing ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          処理中...
+                        </>
+                      ) : (
+                        <>
+                          <Eye className="mr-2 h-4 w-4" />
+                          OCR実行
+                        </>
+                      )}
+                    </Button>
+                  </div>
                 )}
               </div>
             </div>
@@ -398,59 +544,59 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
                         <CardTitle className="text-sm">構造化データ編集</CardTitle>
                       </CardHeader>
                       <CardContent className="p-4 space-y-4">
-                        {file.file_type === 'inspection_report' && (
+                        {(selectedFileType === 'inspection_report' || file.file_type === 'inspection_report') && (
                           <>
                             <div className="grid grid-cols-2 gap-3">
                               <div>
-                                <Label htmlFor="grade" className="text-sm font-medium">グレード</Label>
+                                <Label htmlFor="product_grade" className="text-sm font-medium">製品グレード</Label>
                                 <Input
-                                  id="grade"
-                                  value={editedData.grade || ''}
-                                  onChange={(e) => updateEditedData('grade', e.target.value)}
-                                  placeholder="例: SUS304"
+                                  id="product_grade"
+                                  value={editedData.product_grade || ''}
+                                  onChange={(e) => updateEditedData('product_grade', e.target.value)}
+                                  placeholder="例: NM-810FC"
                                   className="text-sm h-10"
                                 />
                               </div>
                               <div>
-                                <Label htmlFor="quantity" className="text-sm font-medium">数量</Label>
+                                <Label htmlFor="declared_quantity" className="text-sm font-medium">申告数量</Label>
                                 <Input
-                                  id="quantity"
+                                  id="declared_quantity"
                                   type="number"
-                                  value={editedData.quantity || ''}
-                                  onChange={(e) => updateEditedData('quantity', parseInt(e.target.value) || null)}
+                                  value={editedData.declared_quantity || ''}
+                                  onChange={(e) => updateEditedData('declared_quantity', parseInt(e.target.value) || null)}
                                   placeholder="例: 50"
                                   className="text-sm h-10"
                                 />
                               </div>
                             </div>
                             <div>
-                              <Label htmlFor="container_numbers" className="text-sm font-medium">容器番号（カンマ区切り）</Label>
+                              <Label htmlFor="container_serial_no_text" className="text-sm font-medium">容器番号</Label>
                               <Input
-                                id="container_numbers"
-                                value={editedData.container_numbers?.join(', ') || ''}
-                                onChange={(e) => updateEditedData('container_numbers', e.target.value.split(',').map(s => s.trim()).filter(s => s))}
-                                placeholder="例: ABC123456, ABC123457, ABC123458"
+                                id="container_serial_no_text"
+                                value={editedData.container_serial_no_text || ''}
+                                onChange={(e) => updateEditedData('container_serial_no_text', e.target.value)}
+                                placeholder="例: 252296-252305"
                                 className="text-sm h-10"
                               />
                             </div>
                             <div className="grid grid-cols-2 gap-4">
                               <div>
-                                <Label htmlFor="product_name" className="text-sm font-medium">製品名</Label>
+                                <Label htmlFor="dimension_drawing_no" className="text-sm font-medium">寸法測定箇所指定図番号</Label>
                                 <Input
-                                  id="product_name"
-                                  value={editedData.product_name || ''}
-                                  onChange={(e) => updateEditedData('product_name', e.target.value)}
-                                  placeholder="例: ステンレスパイプ"
+                                  id="dimension_drawing_no"
+                                  value={editedData.dimension_drawing_no || ''}
+                                  onChange={(e) => updateEditedData('dimension_drawing_no', e.target.value)}
+                                  placeholder="例: LQZ-A06NC2010E-00"
                                   className="text-sm h-10"
                                 />
                               </div>
                               <div>
-                                <Label htmlFor="material" className="text-sm font-medium">材質</Label>
+                                <Label htmlFor="assembly_drawing_no" className="text-sm font-medium">組立・部品図番号</Label>
                                 <Input
-                                  id="material"
-                                  value={editedData.material || ''}
-                                  onChange={(e) => updateEditedData('material', e.target.value)}
-                                  placeholder="例: SUS304"
+                                  id="assembly_drawing_no"
+                                  value={editedData.assembly_drawing_no || ''}
+                                  onChange={(e) => updateEditedData('assembly_drawing_no', e.target.value)}
+                                  placeholder="例: LQZ-A06NC2010B-00"
                                   className="text-sm h-10"
                                 />
                               </div>
@@ -458,29 +604,209 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
                           </>
                         )}
 
-                        {file.file_type === 'mill_sheet_list' && (
-                          <div>
-                            <Label htmlFor="mill_sheet_grade" className="text-sm font-medium">グレード</Label>
-                            <Input
-                              id="mill_sheet_grade"
-                              value={editedData.mill_sheet_grade || ''}
-                              onChange={(e) => updateEditedData('mill_sheet_grade', e.target.value)}
-                              placeholder="例: SUS304"
-                              className="text-sm h-10"
-                            />
+                        {(selectedFileType === 'mill_sheet_list' || file.file_type === 'mill_sheet_list') && (
+                          <div className="space-y-4">
+                            <div>
+                              <Label htmlFor="container_no" className="text-sm font-medium">容器 No.</Label>
+                              <Input
+                                id="container_no"
+                                value={editedData.container_no || ''}
+                                onChange={(e) => updateEditedData('container_no', e.target.value)}
+                                placeholder="例: 252296"
+                                className="text-sm h-10"
+                              />
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="shell_no" className="text-sm font-medium">SHELL の No.</Label>
+                                <Input
+                                  id="shell_no"
+                                  value={editedData.shell_no || ''}
+                                  onChange={(e) => updateEditedData('shell_no', e.target.value)}
+                                  placeholder="例: MS-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="shell_flange_a_no" className="text-sm font-medium">SHELL FRANGE-A の No.</Label>
+                                <Input
+                                  id="shell_flange_a_no"
+                                  value={editedData.shell_flange_a_no || ''}
+                                  onChange={(e) => updateEditedData('shell_flange_a_no', e.target.value)}
+                                  placeholder="例: FA-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="shell_flange_b_no" className="text-sm font-medium">SHELL FRANGE-B の No.</Label>
+                                <Input
+                                  id="shell_flange_b_no"
+                                  value={editedData.shell_flange_b_no || ''}
+                                  onChange={(e) => updateEditedData('shell_flange_b_no', e.target.value)}
+                                  placeholder="例: FB-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="cover_ring_no" className="text-sm font-medium">COVER RING の No.</Label>
+                                <Input
+                                  id="cover_ring_no"
+                                  value={editedData.cover_ring_no || ''}
+                                  onChange={(e) => updateEditedData('cover_ring_no', e.target.value)}
+                                  placeholder="例: CR-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                            </div>
+                            
+                            {/* 製造番号入力フィールド */}
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="shell_manufacturing_no" className="text-sm font-medium">シェル製造番号</Label>
+                                <Input
+                                  id="shell_manufacturing_no"
+                                  value={editedData.shell_manufacturing_no || ''}
+                                  onChange={(e) => updateEditedData('shell_manufacturing_no', e.target.value)}
+                                  placeholder="例: SH-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="shell_flange_a_manufacturing_no" className="text-sm font-medium">フランジA製造番号</Label>
+                                <Input
+                                  id="shell_flange_a_manufacturing_no"
+                                  value={editedData.shell_flange_a_manufacturing_no || ''}
+                                  onChange={(e) => updateEditedData('shell_flange_a_manufacturing_no', e.target.value)}
+                                  placeholder="例: FA-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="shell_flange_b_manufacturing_no" className="text-sm font-medium">フランジB製造番号</Label>
+                                <Input
+                                  id="shell_flange_b_manufacturing_no"
+                                  value={editedData.shell_flange_b_manufacturing_no || ''}
+                                  onChange={(e) => updateEditedData('shell_flange_b_manufacturing_no', e.target.value)}
+                                  placeholder="例: FB-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="cover_ring_manufacturing_no" className="text-sm font-medium">カバーリング製造番号</Label>
+                                <Input
+                                  id="cover_ring_manufacturing_no"
+                                  value={editedData.cover_ring_manufacturing_no || ''}
+                                  onChange={(e) => updateEditedData('cover_ring_manufacturing_no', e.target.value)}
+                                  placeholder="例: CR-001234"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                            </div>
+                            
+                            {/* 製造番号転記ボタン */}
+                            <div className="flex justify-end">
+                              <Button
+                                onClick={handleManufacturingNumberTransfer}
+                                variant="outline"
+                                size="sm"
+                                className="flex items-center gap-2"
+                              >
+                                <Copy className="h-4 w-4" />
+                                製造番号を転記
+                              </Button>
+                            </div>
+                            
+                            {/* 転記結果表示 */}
+                            {manufacturingNumberTransfer && (
+                              <Card className="bg-green-50 border-green-200">
+                                <CardContent className="p-3">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    <CheckCircle className="h-4 w-4 text-green-600" />
+                                    <span className="text-sm font-medium text-green-800">製造番号転記完了</span>
+                                  </div>
+                                  <div className="text-xs text-green-700">
+                                    {manufacturingNumberTransfer.transferred_count || 0}件の製造番号が転記されました
+                                  </div>
+                                </CardContent>
+                              </Card>
+                            )}
                           </div>
                         )}
 
-                        {file.file_type === 'material_inspection_report' && (
-                          <div>
-                            <Label htmlFor="material_grade" className="text-sm font-medium">材質</Label>
-                            <Input
-                              id="material_grade"
-                              value={editedData.material_grade || ''}
-                              onChange={(e) => updateEditedData('material_grade', e.target.value)}
-                              placeholder="例: SUS304"
-                              className="text-sm h-10"
-                            />
+                        {(selectedFileType === 'material_inspection_report' || file.file_type === 'material_inspection_report') && (
+                          <div className="space-y-4">
+                            <div className="grid grid-cols-2 gap-3">
+                              <div>
+                                <Label htmlFor="product_spec" className="text-sm font-medium">Product の規格</Label>
+                                <Input
+                                  id="product_spec"
+                                  value={editedData.product_spec || ''}
+                                  onChange={(e) => updateEditedData('product_spec', e.target.value)}
+                                  placeholder="例: A5056TE-H112"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                              <div>
+                                <Label htmlFor="part_name" className="text-sm font-medium">部品名</Label>
+                                <Input
+                                  id="part_name"
+                                  value={editedData.part_name || ''}
+                                  onChange={(e) => updateEditedData('part_name', e.target.value)}
+                                  placeholder="例: アルミニウム合金"
+                                  className="text-sm h-10"
+                                />
+                              </div>
+                            </div>
+                            <div>
+                              <Label htmlFor="manufacturing_no" className="text-sm font-medium">製造番号</Label>
+                              <Input
+                                id="manufacturing_no"
+                                value={editedData.manufacturing_no || ''}
+                                onChange={(e) => updateEditedData('manufacturing_no', e.target.value)}
+                                placeholder="例: MT-001234"
+                                className="text-sm h-10"
+                              />
+                            </div>
+                            
+                            {/* 材質照合ボタン */}
+                            <div className="flex justify-end">
+                              <Button
+                                onClick={handleMaterialMatching}
+                                variant="outline"
+                                size="sm"
+                                className="flex items-center gap-2"
+                              >
+                                <Search className="h-4 w-4" />
+                                材質照合
+                              </Button>
+                            </div>
+                            
+                            {/* 照合結果表示 */}
+                            {materialMatching && (
+                              <Card className={`${materialMatching.match_result ? 'bg-green-50 border-green-200' : 'bg-red-50 border-red-200'}`}>
+                                <CardContent className="p-3">
+                                  <div className="flex items-center gap-2 mb-2">
+                                    {materialMatching.match_result ? (
+                                      <CheckCircle className="h-4 w-4 text-green-600" />
+                                    ) : (
+                                      <AlertTriangle className="h-4 w-4 text-red-600" />
+                                    )}
+                                    <span className={`text-sm font-medium ${materialMatching.match_result ? 'text-green-800' : 'text-red-800'}`}>
+                                      材質照合結果: {materialMatching.match_result ? '一致' : '不一致'}
+                                    </span>
+                                  </div>
+                                  {materialMatching.details && (
+                                    <div className={`text-xs ${materialMatching.match_result ? 'text-green-700' : 'text-red-700'}`}>
+                                      {materialMatching.details}
+                                    </div>
+                                  )}
+                                </CardContent>
+                              </Card>
+                            )}
                           </div>
                         )}
                       </CardContent>

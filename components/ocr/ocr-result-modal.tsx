@@ -18,8 +18,11 @@ import {
   ArrowRight,
   CheckCircle,
   AlertTriangle,
-  Loader2
+  Loader2,
+  Ruler,
+  Eye
 } from 'lucide-react';
+import { DimensionDetailModal } from './dimension-detail-modal';
 
 interface OCRResultModalProps {
   isOpen: boolean;
@@ -132,6 +135,7 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
   const [editedData, setEditedData] = useState<StructuredInspectionData | null>(null);
   const [loading, setLoading] = useState(false);
   const [transferring, setTransferring] = useState(false);
+  const [showDimensionDetail, setShowDimensionDetail] = useState(false);
 
   // 画像URLの取得
   const loadImageUrl = async () => {
@@ -267,6 +271,66 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
       ...prev!,
       measurements: [...prev!.measurements, { container_no: '' }]
     }));
+  };
+
+  // 検査結果の表記を改善（「無」→「正常」）
+  const normalizeInspectionResult = (result: string): { text: string; status: 'normal' | 'abnormal' | 'unknown' } => {
+    if (!result || typeof result !== 'string') {
+      return { text: '未確認', status: 'unknown' };
+    }
+    
+    const normalizedText = result.toLowerCase().trim();
+    
+    // 「無」は正常として扱う
+    if (normalizedText.includes('無') && !normalizedText.includes('有')) {
+      return { text: '正常', status: 'normal' };
+    }
+    
+    // 「有」は異常として扱う
+    if (normalizedText.includes('有')) {
+      return { text: '異常', status: 'abnormal' };
+    }
+    
+    // 明示的な正常キーワード
+    if (['正常', '良好', 'ok', '○', 'pass', 'good'].some(keyword => normalizedText.includes(keyword))) {
+      return { text: '正常', status: 'normal' };
+    }
+    
+    // 明示的な異常キーワード
+    if (['異常', '不良', 'ng', '×', 'fail', 'error'].some(keyword => normalizedText.includes(keyword))) {
+      return { text: '異常', status: 'abnormal' };
+    }
+    
+    // 判定できない場合は元のテキストを表示
+    return { text: result, status: 'unknown' };
+  };
+
+  // 検査結果バッジの表示
+  const getInspectionResultBadge = (result: string) => {
+    const normalized = normalizeInspectionResult(result);
+    
+    switch (normalized.status) {
+      case 'normal':
+        return (
+          <Badge className="bg-green-100 text-green-800 border-green-200">
+            <CheckCircle className="h-3 w-3 mr-1" />
+            {normalized.text}
+          </Badge>
+        );
+      case 'abnormal':
+        return (
+          <Badge className="bg-red-100 text-red-800 border-red-200">
+            <AlertTriangle className="h-3 w-3 mr-1" />
+            {normalized.text}
+          </Badge>
+        );
+      default:
+        return (
+          <Badge variant="outline">
+            {normalized.text}
+          </Badge>
+        );
+    }
   };
 
   // 照合・転記処理
@@ -463,53 +527,61 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                 </CardContent>
               </Card>
 
-              {/* 寸法測定結果 */}
+              {/* 寸法測定結果（簡略表示） */}
               <Card>
                 <CardHeader>
                   <div className="flex items-center justify-between">
                     <CardTitle className="text-base">寸法測定結果</CardTitle>
-                    <Button size="sm" variant="outline" onClick={addMeasurementRow}>
-                      <FileText className="h-4 w-4 mr-1" />
-                      行追加
-                    </Button>
+                    <div className="flex items-center gap-2">
+                      <Badge variant="outline">
+                        {editedData.measurements.length}容器
+                      </Badge>
+                      <Button 
+                        size="sm" 
+                        variant="outline" 
+                        onClick={() => setShowDimensionDetail(true)}
+                        disabled={editedData.measurements.length === 0}
+                      >
+                        <Eye className="h-4 w-4 mr-1" />
+                        詳細確認
+                      </Button>
+                    </div>
                   </div>
-                  <CardDescription>各容器の測定データ</CardDescription>
+                  <CardDescription>
+                    OCRで抽出された寸法データ（詳細確認ボタンで全データを表示）
+                  </CardDescription>
                 </CardHeader>
                 <CardContent>
-                  <div className="space-y-2">
-                    {editedData.measurements.map((measurement, index) => (
-                      <div key={index} className="grid grid-cols-11 gap-1 items-center text-xs">
-                        <div>
-                          <Label className="text-xs">容器番号</Label>
-                          <Input
-                            value={measurement.container_no}
-                            onChange={(e) => handleMeasurementChange(index, 'container_no', e.target.value)}
-                            placeholder="252296"
-                            className="text-xs h-8"
-                          />
-                        </div>
-                        {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map((dim) => (
-                          <div key={dim}>
-                            <Label className="text-xs">{dim}</Label>
-                            <Input
-                              type="number"
-                              step="0.01"
-                              value={measurement[dim as keyof typeof measurement] || ''}
-                              onChange={(e) => handleMeasurementChange(index, dim, e.target.value)}
-                              placeholder="0.00"
-                              className="text-xs h-8"
-                            />
-                          </div>
-                        ))}
+                  {editedData.measurements.length > 0 ? (
+                    <div className="space-y-2">
+                      <div className="text-sm text-muted-foreground">
+                        容器番号範囲: {editedData.measurements[0]?.container_no} 
+                        {editedData.measurements.length > 1 && 
+                          ` ～ ${editedData.measurements[editedData.measurements.length - 1]?.container_no}`
+                        }
                       </div>
-                    ))}
-                    
-                    {editedData.measurements.length === 0 && (
-                      <div className="text-center p-4 text-muted-foreground">
-                        測定データがありません。「行追加」ボタンで追加してください。
+                      <div className="grid grid-cols-5 gap-2 text-xs">
+                        {['A', 'B', 'C', 'D', 'E'].map((dim) => {
+                          const hasData = editedData.measurements.some(m => 
+                            m[dim as keyof typeof m] !== null && m[dim as keyof typeof m] !== undefined
+                          );
+                          return (
+                            <div key={dim} className="text-center">
+                              <div className="font-medium">{dim}</div>
+                              <Badge variant={hasData ? "default" : "secondary"} className="text-xs">
+                                {hasData ? 'データあり' : '欠損'}
+                              </Badge>
+                            </div>
+                          );
+                        })}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  ) : (
+                    <div className="text-center p-4 text-muted-foreground">
+                      <Ruler className="h-8 w-8 mx-auto mb-2 opacity-50" />
+                      <p>寸法測定データが抽出されませんでした</p>
+                    </div>
+                  )}
                 </CardContent>
               </Card>
 
@@ -518,9 +590,12 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                 <CardHeader>
                   <CardTitle className="text-base">非破壊・外観・色調検査結果</CardTitle>
                 </CardHeader>
-                <CardContent className="space-y-3">
+                <CardContent className="space-y-4">
                   <div>
-                    <Label htmlFor="ndt_inspection_result">非破壊検査結果</Label>
+                    <div className="flex items-center justify-between mb-2">
+                      <Label htmlFor="ndt_inspection_result">非破壊検査結果</Label>
+                      {getInspectionResultBadge(editedData.ndt_inspection_result)}
+                    </div>
                     <Input
                       id="ndt_inspection_result"
                       value={editedData.ndt_inspection_result}
@@ -529,7 +604,10 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                     />
                   </div>
                   <div>
-                    <Label htmlFor="appearance_inspection_result">外観検査結果</Label>
+                    <div className="flex items-center justify-between mb-2">
+                      <Label htmlFor="appearance_inspection_result">外観検査結果</Label>
+                      {getInspectionResultBadge(editedData.appearance_inspection_result)}
+                    </div>
                     <Input
                       id="appearance_inspection_result"
                       value={editedData.appearance_inspection_result}
@@ -538,7 +616,10 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                     />
                   </div>
                   <div>
-                    <Label htmlFor="color_tone_inspection_result">色調検査結果</Label>
+                    <div className="flex items-center justify-between mb-2">
+                      <Label htmlFor="color_tone_inspection_result">色調検査結果</Label>
+                      {getInspectionResultBadge(editedData.color_tone_inspection_result)}
+                    </div>
                     <Input
                       id="color_tone_inspection_result"
                       value={editedData.color_tone_inspection_result}
@@ -583,6 +664,14 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
           </div>
         </div>
       </DialogContent>
+      
+      {/* 寸法データ詳細モーダル */}
+      <DimensionDetailModal
+        isOpen={showDimensionDetail}
+        onClose={() => setShowDimensionDetail(false)}
+        measurements={editedData?.measurements || []}
+        fileName={file.filename}
+      />
     </Dialog>
   );
 }

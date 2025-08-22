@@ -3,7 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Database } from '@/lib/types/supabase';
 
 // ファイル種別の定義
-const VALID_FILE_TYPES = ['inspection_report', 'mill_sheet_list', 'material_inspection_report'] as const;
+const VALID_FILE_TYPES = ['inspection_report', 'mill_sheet_list', 'material_inspection_report', 'unassigned'] as const;
 type FileType = typeof VALID_FILE_TYPES[number];
 
 // アップロード結果の型定義

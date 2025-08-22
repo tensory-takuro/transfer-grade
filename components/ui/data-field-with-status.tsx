@@ -17,6 +17,8 @@ interface DataFieldWithStatusProps {
   className?: string;
   confidence?: number;                   // OCR信頼度
   sourceData?: string;                   // 元データ（照合時の比較用）
+  allowEditInNonEditMode?: boolean;      // 編集画面以外での編集許可
+  isEditMode?: boolean;                  // 現在が編集モードかどうか
 }
 
 export function DataFieldWithStatus({
@@ -29,29 +31,57 @@ export function DataFieldWithStatus({
   placeholder,
   className = "",
   confidence,
-  sourceData
+  sourceData,
+  allowEditInNonEditMode = false,
+  isEditMode = false
 }: DataFieldWithStatusProps) {
   
-  // 照合項目は基本的に編集不可
-  const isEditable = type === 'transfer' || (type === 'comparison' && status === 'pending');
-  const isReadOnly = disabled || !isEditable;
+  // 編集可否の判定（照合項目の編集制限を考慮）
+  const isEditable = () => {
+    // 転記項目は常に編集可能
+    if (type === 'transfer') return true;
+    
+    // 照合項目の場合
+    if (type === 'comparison') {
+      // 編集モードの場合は編集可能
+      if (isEditMode) return true;
+      
+      // 編集画面以外での編集許可がある場合のみ編集可能
+      if (allowEditInNonEditMode) return true;
+      
+      // それ以外は編集不可
+      return false;
+    }
+    
+    return true;
+  };
+  
+  const isReadOnly = disabled || !isEditable();
   
   // ステータス別のスタイル（修正版）
   const getStatusStyle = () => {
     const baseStyle = "transition-all duration-200 ";
     
+    // 照合対象項目は常に薄い灰色背景
+    if (type === 'comparison') {
+      switch (status) {
+        case 'completed':
+          return baseStyle + "bg-green-50 border-green-200 text-green-900"; // 照合完了：緑色
+        case 'failed':
+          return baseStyle + "bg-red-50 border-red-200 text-red-900"; // 失敗：赤色
+        default:
+          return baseStyle + "bg-gray-50 border-gray-300 text-gray-700"; // 照合対象：薄い灰色
+      }
+    }
+    
+    // 転記対象項目のスタイル
     switch (status) {
       case 'completed':
-        if (type === 'transfer') {
-          return baseStyle + "bg-green-50 border-green-600 text-green-900"; // 転記完了：濃い緑
-        } else {
-          return baseStyle + "bg-green-50 border-green-200 text-green-900"; // 照合完了：現在の緑
-        }
+        return baseStyle + "bg-green-50 border-green-600 text-green-900"; // 転記完了：濃い緑
       case 'failed':
         return baseStyle + "bg-red-50 border-red-200 text-red-900"; // 失敗：赤色
       default:
-        // 未完了は着色なし
-        return baseStyle + "bg-white border-gray-300 text-gray-900"; // 未完了：着色なし
+        return baseStyle + "bg-white border-gray-300 text-gray-900"; // 転記対象未完了：白色
     }
   };
   
@@ -124,7 +154,7 @@ export function DataFieldWithStatus({
           readOnly={isReadOnly}
           disabled={disabled}
           placeholder={placeholder}
-          className={`${className} ${getStatusStyle()}`}
+          className={`h-9 ${className} ${getStatusStyle()}`}
         />
         
         {/* 照合時の元データ表示 */}
@@ -137,12 +167,8 @@ export function DataFieldWithStatus({
         )}
       </div>
       
-      {/* 照合項目の説明 */}
-      {type === 'comparison' && (
-        <div className="text-xs text-muted-foreground">
-          この項目は受入規格標準書と照合されます（編集不可）
-        </div>
-      )}
+
+      
     </div>
   );
 }

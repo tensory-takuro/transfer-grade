@@ -224,7 +224,7 @@ export function NewInspectionWizard({ onInspectionCreated, onCancel }: NewInspec
                 ファイルアップロード
               </CardTitle>
               <CardDescription>
-                検査に必要な文書（PDF・PNG画像）をアップロードしてください
+                検査に必要な文書（PDF・PNG画像）をアップロードし、<strong className="text-orange-600">必ず各ファイルの種別を選択</strong>してください
               </CardDescription>
             </CardHeader>
             <CardContent>

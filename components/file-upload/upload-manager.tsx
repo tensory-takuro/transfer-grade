@@ -103,14 +103,21 @@ export function UploadManager({ onUploadComplete, maxFiles = 10 }: UploadManager
     // 種別未選択のファイルをチェック
     const unassignedFiles = files.filter(f => !f.fileType);
     if (unassignedFiles.length > 0) {
-      toast.error(`${unassignedFiles.length}個のファイルの種別が選択されていません`);
+      const fileNames = unassignedFiles.map(f => f.file.name).join(', ');
+      toast.error(`以下のファイルの種別を選択してください: ${fileNames}`, {
+        duration: 5000,
+        description: 'ファイル一覧で各ファイルの右側にある「種別を選択」ドロップダウンから選択してください。'
+      });
       return false;
     }
 
     // 必須ファイルの確認（検査成績表は必須）
     const hasInspectionReport = files.some(f => f.fileType === 'inspection_report');
     if (!hasInspectionReport) {
-      toast.error('検査成績表は必須です');
+      toast.error('検査成績表ファイルが必要です', {
+        duration: 5000,
+        description: '最低1つのファイルを「検査成績表」として選択してください。'
+      });
       return false;
     }
 

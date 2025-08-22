@@ -1,54 +1,18 @@
 "use client";
 
 import { useAuth } from '@/components/auth/auth-provider';
-import { Button } from '@/components/ui/button';
 import { MasterDataDashboard } from '@/components/inspection/master-data-dashboard';
 import { AcceptanceRecordDetail } from '@/components/inspection/acceptance-record-detail';
 import { MasterDataEditor } from '@/components/inspection/master-data-editor';
+import { SidebarNavigation } from '../layout/sidebar-navigation';
+import { AcceptanceRecordDashboard } from '../inspection/acceptance-record-dashboard';
 import { AdminDashboard } from '@/components/admin/admin-dashboard';
+import { ManagementDashboard } from '../management/management-dashboard';
+import { AcceptanceInspectionRecord } from '@/lib/types/database';
 import { useState } from 'react';
 
-interface AcceptanceRecord {
-  id: string;
-  record_title: string;
-  record_description: string | null;
-  product_grade: string | null;
-  container_serial_no: string | null;
-  quantity: number | null;
-  dimension_drawing_no: string | null;
-  assembly_drawing_no: string | null;
-  inspection_date: string | null;
-  inspector_name: string | null;
-  status: string;
-  ocr_status: string;
-  approval_status: string;
-  dimension_result_abnormal: boolean | null;
-  ndt_result_abnormal: boolean | null;
-  appearance_result_abnormal: boolean | null;
-  color_tone_result_abnormal: boolean | null;
-  inspection_report_file_id: string | null;
-  mill_sheet_file_id: string | null;
-  material_report_file_id: string | null;
-  created_at: string;
-  updated_at: string;
-  // 追加フィールド
-  shell_manufacturing_no?: string | null;
-  shell_material_spec?: string | null;
-  shell_material_consistency?: boolean | null;
-  shell_flange_a_manufacturing_no?: string | null;
-  shell_flange_a_material_spec?: string | null;
-  shell_flange_a_material_consistency?: boolean | null;
-  shell_flange_b_manufacturing_no?: string | null;
-  shell_flange_b_material_spec?: string | null;
-  shell_flange_b_material_consistency?: boolean | null;
-  cover_ring_manufacturing_no?: string | null;
-  cover_ring_material_spec?: string | null;
-  cover_ring_material_consistency?: boolean | null;
-  approved_by?: string | null;
-  approved_at?: string | null;
-  rejection_reason?: string | null;
-  ocr_processed_at?: string | null;
-}
+// 共通の型定義を使用
+type AcceptanceRecord = AcceptanceInspectionRecord;
 
 interface AcceptanceStandard {
   id: string;
@@ -77,7 +41,7 @@ interface AcceptanceStandard {
 
 export default function Dashboard() {
   const { user, signOut } = useAuth();
-  const [currentView, setCurrentView] = useState<'dashboard' | 'admin' | 'record-detail' | 'master-edit'>('dashboard');
+  const [currentView, setCurrentView] = useState<'inspection' | 'records' | 'management' | 'record-detail' | 'master-edit'>('inspection');
   const [selectedRecord, setSelectedRecord] = useState<AcceptanceRecord | null>(null);
   const [selectedMaster, setSelectedMaster] = useState<AcceptanceStandard | null>(null);
 
@@ -109,10 +73,10 @@ export default function Dashboard() {
           shell_flange_a_material_consistency: false,
           shell_flange_b_material_consistency: false,
           cover_ring_material_consistency: false,
-          dimension_result_abnormal: false,
-          ndt_result_abnormal: false,
-          appearance_result_abnormal: false,
-          color_tone_result_abnormal: false,
+          dimension_result_abnormal: null,  // 未検査
+          ndt_result_abnormal: null,        // 未検査
+          appearance_result_abnormal: null, // 未検査
+          color_tone_result_abnormal: null, // 未検査
           status: 'draft',
           ocr_status: 'pending',
           approval_status: 'pending',
@@ -126,7 +90,7 @@ export default function Dashboard() {
       }
 
       // 作成した記録表を選択して詳細画面に移動
-      setSelectedRecord(data as AcceptanceRecord);
+      setSelectedRecord(data as any);
       setCurrentView('record-detail');
 
     } catch (error: any) {
@@ -147,41 +111,53 @@ export default function Dashboard() {
     setCurrentView('master-edit');
   };
 
-  // 記録表更新時のコールバック
-  const handleRecordUpdate = (updatedRecord: AcceptanceRecord) => {
-    setSelectedRecord(updatedRecord);
+  // 記録選択ハンドラー
+  const handleSelectRecord = (record: AcceptanceRecord) => {
+    setSelectedRecord(record);
+    setCurrentView('record-detail');
   };
 
-  // マスタデータ保存時のコールバック
-  const handleMasterSave = (updatedMaster: AcceptanceStandard) => {
-    setCurrentView('dashboard');
+  // 新規記録作成ハンドラー
+  const handleNewRecord = () => {
+    setCurrentView('inspection'); // 検査記録画面に移動
+  };
+
+  // ナビゲーション変更ハンドラー
+  const handleViewChange = (view: string) => {
+    setCurrentView(view as any);
+    setSelectedRecord(null);
     setSelectedMaster(null);
   };
 
-  // 管理画面
-  if (currentView === 'admin') {
+  if (!user) {
     return (
-      <div className="h-screen flex flex-col">
-        <header className="border-b bg-white px-4 py-3 flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold">システム管理</h1>
-            <p className="text-sm text-muted-foreground">システム設定とデータ管理</p>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button 
-              variant="outline" 
-              size="sm"
-              onClick={() => setCurrentView('dashboard')}
-            >
-              ダッシュボードに戻る
-            </Button>
-            <Button variant="outline" onClick={signOut} size="sm">
-              ログアウト
-            </Button>
-          </div>
-        </header>
-        <div className="flex-1">
-          <AdminDashboard onBack={() => setCurrentView('dashboard')} />
+      <div className="min-h-screen flex items-center justify-center">
+        <div className="text-center">
+          <h1 className="text-2xl font-bold text-gray-900 mb-4">認証が必要です</h1>
+          <p className="text-gray-600">ログインしてください</p>
+        </div>
+      </div>
+    );
+  }
+
+  // 受入検査記録表詳細画面
+  if (currentView === 'record-detail' && selectedRecord) {
+    return (
+      <div className="min-h-screen bg-gray-50 flex">
+        <SidebarNavigation
+          currentView="records"
+          onViewChange={handleViewChange}
+          onLogout={signOut}
+          userName={user.email}
+        />
+        <div className="flex-1 p-6">
+          <AcceptanceRecordDetail
+            record={selectedRecord as any}
+            onBack={() => setCurrentView('records')}
+            onRecordUpdate={(updatedRecord) => {
+              setSelectedRecord(updatedRecord as any);
+            }}
+          />
         </div>
       </div>
     );
@@ -190,24 +166,23 @@ export default function Dashboard() {
   // マスタデータ編集画面
   if (currentView === 'master-edit') {
     return (
-      <div className="h-screen flex flex-col">
-        <header className="border-b bg-white px-4 py-3 flex items-center justify-between">
-          <div>
-            <h1 className="text-lg font-semibold">
-              {selectedMaster ? 'マスタデータ編集' : '新規マスタデータ作成'}
-            </h1>
-            <p className="text-sm text-muted-foreground">受入規格標準書の管理</p>
-          </div>
-          <Button variant="outline" onClick={signOut} size="sm">
-            ログアウト
-          </Button>
-        </header>
-        <div className="flex-1 p-4 overflow-y-auto">
+      <div className="min-h-screen bg-gray-50 flex">
+        <SidebarNavigation
+          currentView="inspection"
+          onViewChange={handleViewChange}
+          onLogout={signOut}
+          userName={user.email}
+        />
+        <div className="flex-1 p-6">
           <MasterDataEditor
             masterData={selectedMaster}
-            onSave={handleMasterSave}
+            onSave={(updatedMaster) => {
+              console.log('マスタデータ保存完了:', updatedMaster);
+              setCurrentView('inspection');
+              setSelectedMaster(null);
+            }}
             onCancel={() => {
-              setCurrentView('dashboard');
+              setCurrentView('inspection');
               setSelectedMaster(null);
             }}
             isNew={!selectedMaster}
@@ -217,57 +192,38 @@ export default function Dashboard() {
     );
   }
 
-  // 受入検査記録表詳細画面
-  if (currentView === 'record-detail' && selectedRecord) {
-    return (
-      <div className="h-screen flex flex-col">
-        <AcceptanceRecordDetail
-          record={selectedRecord}
-          onBack={() => {
-            setCurrentView('dashboard');
-            setSelectedRecord(null);
-          }}
-          onRecordUpdate={handleRecordUpdate}
-        />
-      </div>
-    );
-  }
-
-  // メインダッシュボード（受入検査記録表一覧）
+  // メインレイアウト（サイドバー付き）
   return (
-    <div className="h-screen flex flex-col">
-      {/* ヘッダー */}
-      <header className="border-b bg-white px-4 py-3 flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-semibold">受入検査自動化システム</h1>
-          <p className="text-sm text-muted-foreground">
-            ようこそ、{user?.email}さん
-          </p>
-        </div>
-        <div className="flex items-center gap-2">
-          <Button 
-            onClick={() => setCurrentView('admin')}
-            variant="outline" 
-            size="sm"
-          >
-            管理画面
-          </Button>
-          <Button variant="outline" onClick={signOut} size="sm">
-            ログアウト
-          </Button>
-        </div>
-      </header>
-
-      {/* メインコンテンツ */}
-      <div className="flex-1 p-4 overflow-hidden">
-        <MasterDataDashboard
-          onStartInspection={handleStartInspection}
-          onEditMaster={handleEditMaster}
-          onNewMaster={handleNewMaster}
-        />
+    <div className="min-h-screen bg-gray-50 flex">
+      {/* 左サイドバーナビゲーション */}
+      <SidebarNavigation
+        currentView={currentView}
+        onViewChange={handleViewChange}
+        onLogout={signOut}
+        userName={user.email}
+      />
+      
+      {/* メインコンテンツエリア */}
+      <div className="flex-1 p-6">
+        {currentView === 'inspection' && (
+          <MasterDataDashboard
+            onStartInspection={(masterData) => handleStartInspection(masterData as any)}
+            onEditMaster={(masterData) => handleEditMaster(masterData as any)}
+            onNewMaster={handleNewMaster}
+          />
+        )}
+        
+        {currentView === 'records' && (
+          <AcceptanceRecordDashboard
+            onSelectRecord={(record) => handleSelectRecord(record as any)}
+            onNewRecord={handleNewRecord}
+          />
+        )}
+        
+        {currentView === 'management' && (
+          <ManagementDashboard onBack={() => setCurrentView('inspection')} />
+        )}
       </div>
     </div>
   );
 }
-
-

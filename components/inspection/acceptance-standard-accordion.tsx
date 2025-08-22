@@ -307,7 +307,7 @@ export function AcceptanceStandardAccordion({ productGrade, className = "" }: Ac
             {/* 更新情報 */}
             <div className="pt-3 border-t">
               <div className="text-xs text-muted-foreground">
-                最終更新: {new Date(standard.updated_at).toLocaleString('ja-JP')} (v{standard.version})
+                最終更新: {new Date(standard.updated_at).toLocaleString('ja-JP')}
               </div>
             </div>
           </CardContent>

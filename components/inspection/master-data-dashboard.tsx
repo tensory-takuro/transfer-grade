@@ -530,13 +530,10 @@ export function MasterDataDashboard({ onStartInspection, onEditMaster, onNewMast
                       <CardTitle className="text-xl text-blue-700">{master.product_grade}</CardTitle>
                       <StatusBadge type="comparison-incomplete">照合未完了</StatusBadge>
                       <StatusBadge type="transfer-incomplete">転記未完了</StatusBadge>
-                      <Badge variant="secondary">v{master.version}</Badge>
+                      <span className="text-sm text-gray-600">{master.shell_standard_material || '未設定'}</span>
                     </div>
                     <CardDescription className="text-sm">
                       <div className="flex items-center gap-2">
-                        <span>材質: {master.shell_standard_material || '未設定'}</span>
-                        <StatusBadge type="material-incomplete">未完了</StatusBadge>
-                        <span className="text-gray-400">|</span>
                         <span>更新: {master.updated_at ? new Date(master.updated_at).toLocaleDateString('ja-JP') : '未設定'}</span>
                       </div>
                     </CardDescription>

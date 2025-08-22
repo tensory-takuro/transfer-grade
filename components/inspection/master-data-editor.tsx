@@ -30,6 +30,8 @@ import {
   MeasurementMethodTemplate,
   FrequencyTemplate
 } from '@/lib/data/master-data-service';
+import { FieldClassificationManager } from '../master-data/field-classification-manager';
+import { FieldClassificationConfig, DEFAULT_FIELD_CLASSIFICATION } from '@/lib/types/field-classification';
 
 interface AcceptanceStandard {
   id: string;
@@ -54,6 +56,9 @@ interface AcceptanceStandard {
   version: number;
   created_at: string;
   updated_at: string;
+  
+  // 項目分類設定
+  field_classification?: FieldClassificationConfig;
 }
 
 interface MasterDataEditorProps {
@@ -72,7 +77,7 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
   }>({ tolerances: [], methods: [], frequencies: [] });
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['basic', 'materials']));
+  const [expandedSections, setExpandedSections] = useState<Set<string>>(new Set(['basic', 'materials', 'field-classification']));
 
   // 初期化処理
   useEffect(() => {
@@ -84,7 +89,23 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
 
         // フォームデータの初期化
         if (masterData) {
-          setFormData(masterData);
+          // field_classificationがJSONString の場合はパースする
+          let fieldClassification = DEFAULT_FIELD_CLASSIFICATION;
+          if (masterData.field_classification) {
+            try {
+              fieldClassification = typeof masterData.field_classification === 'string' 
+                ? JSON.parse(masterData.field_classification)
+                : masterData.field_classification;
+            } catch (parseError) {
+              console.warn('field_classification パースエラー:', parseError);
+              fieldClassification = DEFAULT_FIELD_CLASSIFICATION;
+            }
+          }
+          
+          setFormData({
+            ...masterData,
+            field_classification: fieldClassification
+          });
         } else {
           // 新規作成時はデータベースベースのデフォルト値を使用
           const defaultSettings = await generateDefaultDimensionSettings();
@@ -100,6 +121,7 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
             cover_ring_part_name: 'カバーリング',
             cover_ring_standard_material: '',
             ...defaultSettings,
+            field_classification: DEFAULT_FIELD_CLASSIFICATION, // デフォルト項目分類
             is_active: true,
             version: 1,
             created_at: new Date().toISOString(),
@@ -140,12 +162,37 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
     setHasChanges(true);
   };
 
+  // 項目分類設定の変更
+  const handleFieldClassificationChange = (newClassification: FieldClassificationConfig) => {
+    if (!formData) return;
+    
+    setFormData(prev => ({
+      ...prev!,
+      field_classification: newClassification
+    }));
+    setHasChanges(true);
+  };
+
   // 保存処理
   const handleSave = async () => {
-    if (!formData) return;
+    if (!formData) {
+      toast.error('フォームデータが見つかりません');
+      return;
+    }
+    
+    // 必須フィールドの検証
+    if (!formData.product_grade?.trim()) {
+      toast.error('製品グレードは必須です');
+      return;
+    }
     
     try {
       setLoading(true);
+      console.log('保存開始:', {
+        isNew,
+        productGrade: formData.product_grade,
+        hasFieldClassification: !!formData.field_classification
+      });
       
       const { supabase } = await import('@/lib/supabase/client');
       const { data: { session } } = await supabase.auth.getSession();
@@ -156,16 +203,21 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
       let result;
       if (isNew) {
         // 新規作成
+        const insertData = {
+          ...formData,
+          id: undefined, // 自動生成
+          created_at: undefined, // 自動生成
+          updated_at: new Date().toISOString(),
+          created_by: session.user.id,
+          updated_by: session.user.id,
+          field_classification: formData.field_classification ? JSON.stringify(formData.field_classification) : null
+        };
+        
+        console.log('Insert data:', Object.keys(insertData));
+        
         const { data, error } = await supabase
           .from('acceptance_standards')
-          .insert({
-            ...formData,
-            id: undefined, // 自動生成
-            created_at: undefined, // 自動生成
-            updated_at: new Date().toISOString(),
-            created_by: session.user.id,
-            updated_by: session.user.id
-          })
+          .insert(insertData)
           .select()
           .single();
 
@@ -173,13 +225,18 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
         result = data;
       } else {
         // 更新
+        const updateData = {
+          ...formData,
+          updated_at: new Date().toISOString(),
+          updated_by: session.user.id,
+          field_classification: formData.field_classification ? JSON.stringify(formData.field_classification) : null
+        };
+        
+        console.log('Update data:', Object.keys(updateData));
+        
         const { data, error } = await supabase
           .from('acceptance_standards')
-          .update({
-            ...formData,
-            updated_at: new Date().toISOString(),
-            updated_by: session.user.id
-          })
+          .update(updateData)
           .eq('id', formData.id)
           .select()
           .single();
@@ -195,7 +252,16 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
 
     } catch (error: any) {
       console.error('Save error:', error);
-      toast.error(`保存中にエラーが発生しました: ${error.message}`);
+      console.error('Error details:', {
+        message: error?.message,
+        code: error?.code,
+        details: error?.details,
+        hint: error?.hint,
+        formData: formData ? Object.keys(formData) : 'null'
+      });
+      
+      const errorMessage = error?.message || error?.details || 'unknown error';
+      toast.error(`保存中にエラーが発生しました: ${errorMessage}`);
     } finally {
       setLoading(false);
     }
@@ -864,6 +930,45 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
                 </div>
               </div>
             </CardContent>
+          </CollapsibleContent>
+        </Collapsible>
+        
+        {/* 項目分類設定セクション */}
+        <Collapsible 
+          open={expandedSections.has('field-classification')} 
+          onOpenChange={() => toggleSection('field-classification')}
+        >
+          <CollapsibleTrigger asChild>
+            <Card className="cursor-pointer hover:bg-gray-50 transition-colors">
+              <CardHeader className="pb-3">
+                <CardTitle className="text-base flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <Settings className="h-4 w-4" />
+                    項目分類設定
+                  </div>
+                  {expandedSections.has('field-classification') ? 
+                    <ChevronDown className="h-4 w-4" /> : 
+                    <ChevronRight className="h-4 w-4" />
+                  }
+                </CardTitle>
+                <CardDescription>
+                  受入検査記録表の各項目を照合・転記・手動入力に分類
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            <Card>
+              <CardContent className="pt-6">
+                {formData?.field_classification && (
+                  <FieldClassificationManager
+                    currentClassification={formData.field_classification}
+                    onClassificationChange={handleFieldClassificationChange}
+                    disabled={loading}
+                  />
+                )}
+              </CardContent>
+            </Card>
           </CollapsibleContent>
         </Collapsible>
       </Card>

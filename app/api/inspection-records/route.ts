@@ -550,17 +550,17 @@ function calculateFinalMatches(extractedData: any): void {
     extractedData.approval_status = 'pending';
   }
   
-  // 異常フラグのデフォルト値設定
+  // 異常フラグのデフォルト値設定（未検査）
   if (extractedData.dimension_result_abnormal === undefined) {
-    extractedData.dimension_result_abnormal = false;
+    extractedData.dimension_result_abnormal = null;
   }
   if (extractedData.ndt_result_abnormal === undefined) {
-    extractedData.ndt_result_abnormal = false;
+    extractedData.ndt_result_abnormal = null;
   }
   if (extractedData.appearance_result_abnormal === undefined) {
-    extractedData.appearance_result_abnormal = false;
+    extractedData.appearance_result_abnormal = null;
   }
   if (extractedData.color_tone_result_abnormal === undefined) {
-    extractedData.color_tone_result_abnormal = false;
+    extractedData.color_tone_result_abnormal = null;
   }
 }

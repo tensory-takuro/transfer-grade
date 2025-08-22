@@ -243,6 +243,11 @@ export interface AcceptanceStandard {
   standard_dimension_drawing?: string;  // 寸法測定箇所指定図 (標準)
   standard_assembly_drawing?: string;   // 組立・部品図番号 (標準)
   
+  // 項目分類設定（新規追加）
+  field_classification?: {
+    [key: string]: 'comparison' | 'transfer' | 'manual';
+  };
+  
   // 管理情報
   is_active: boolean;
   version: number;

@@ -27,6 +27,8 @@ import { OCRTransferPanel } from './ocr-transfer-panel-fixed';
 import { InspectionStatusSelect } from '@/components/ui/inspection-status-select';
 import { DataFieldWithStatus } from '@/components/ui/data-field-with-status';
 import { AcceptanceStandardAccordion } from './acceptance-standard-accordion';
+import { DimensionDetailModal } from '../ocr/dimension-detail-modal';
+import { FieldClassificationConfig, DEFAULT_FIELD_CLASSIFICATION } from '@/lib/types/field-classification';
 
 interface AcceptanceRecord {
   id: string;
@@ -81,6 +83,51 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
   const [loading, setLoading] = useState(false);
   const [hasChanges, setHasChanges] = useState(false);
   const [activeTab, setActiveTab] = useState('details');
+  const [transferredFields, setTransferredFields] = useState<Set<string>>(new Set());
+  const [comparisonResults, setComparisonResults] = useState<Record<string, 'match' | 'mismatch' | 'pending'>>({});
+  const [cachedOCRData, setCachedOCRData] = useState<any>(null); // OCRデータのローカルキャッシュ
+  const [showDimensionDetail, setShowDimensionDetail] = useState(false);
+  const [fieldClassification, setFieldClassification] = useState<FieldClassificationConfig>(DEFAULT_FIELD_CLASSIFICATION);
+
+  // 項目分類設定の取得
+  useEffect(() => {
+    const fetchFieldClassification = async () => {
+      try {
+        if (!record.product_grade) return;
+
+        const { supabase } = await import('@/lib/supabase/client');
+        const { data, error } = await supabase
+          .from('acceptance_standards')
+          .select('field_classification')
+          .eq('product_grade', record.product_grade)
+          .eq('is_active', true)
+          .maybeSingle();
+
+        if (!error && data && (data as any).field_classification) {
+          try {
+            // JSONStringの場合はパースする
+            const rawClassification = (data as any).field_classification;
+            const classification = typeof rawClassification === 'string' 
+              ? JSON.parse(rawClassification)
+              : rawClassification;
+            
+            setFieldClassification(classification as FieldClassificationConfig);
+            console.log('項目分類設定を取得:', classification);
+          } catch (parseError) {
+            console.error('項目分類設定パースエラー:', parseError);
+            setFieldClassification(DEFAULT_FIELD_CLASSIFICATION);
+          }
+        } else {
+          console.log('項目分類設定が見つからないため、デフォルトを使用');
+          setFieldClassification(DEFAULT_FIELD_CLASSIFICATION);
+        }
+      } catch (error) {
+        console.error('項目分類設定取得エラー:', error);
+      }
+    };
+
+    fetchFieldClassification();
+  }, [record.product_grade]);
 
   // フィールド値の更新
   const handleFieldChange = (field: string, value: any) => {
@@ -93,14 +140,372 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
 
   // OCRデータ転記処理
   const handleOCRDataTransfer = (extractedData: any) => {
-    // OCRで抽出されたデータを現在のレコードに反映
-    Object.keys(extractedData).forEach(key => {
-      if (extractedData[key] !== null && extractedData[key] !== undefined) {
-        handleFieldChange(key, extractedData[key]);
+    console.log('=== OCRデータ転記処理開始 ===');
+    console.log('受信したOCRデータ:', extractedData);
+    
+    // OCRデータをローカルキャッシュに保存
+    setCachedOCRData(extractedData);
+    console.log('OCRデータをローカルキャッシュに保存');
+    
+    // データマッピングを明示的に行う
+    const fieldMappings = {
+      // 照合対象項目
+      'product_grade': 'product_grade',
+      'dimension_drawing_no': 'dimension_drawing_no', 
+      'assembly_drawing_no': 'assembly_drawing_no',
+      // 転記対象項目
+      'container_serial_no_text': 'container_serial_no',
+      'container_serial_no': 'container_serial_no',
+      'declared_quantity': 'quantity',
+      'quantity': 'quantity',
+      // 検査結果
+      'ndt_inspection_result': 'ndt_result_abnormal',
+      'appearance_inspection_result': 'appearance_result_abnormal',
+      'color_tone_inspection_result': 'color_tone_result_abnormal',
+      // 材質情報（もしOCRで取得できる場合）
+      'shell_material_spec': 'shell_material_spec',
+      'shell_flange_a_material_spec': 'shell_flange_a_material_spec',
+      'shell_flange_b_material_spec': 'shell_flange_b_material_spec',
+      'cover_ring_material_spec': 'cover_ring_material_spec'
+    };
+
+    let updatedFields: string[] = [];
+    
+    // マッピングに基づいてデータを転記
+    Object.entries(fieldMappings).forEach(([sourceKey, targetKey]) => {
+      if (extractedData[sourceKey] !== null && extractedData[sourceKey] !== undefined) {
+        // 検査結果の場合は真偽値に変換
+        let value = extractedData[sourceKey];
+        if (targetKey.endsWith('_abnormal')) {
+          // 検査結果を異常フラグに変換（合格=false, 不合格=true）
+          value = value === '不合格' || value === 'NG' || value === false;
+        }
+        
+        handleFieldChange(targetKey, value);
+        updatedFields.push(targetKey);
+        
+        // 転記されたフィールドを記録
+        setTransferredFields(prev => new Set([...prev, targetKey]));
+        
+        console.log(`転記: ${sourceKey} -> ${targetKey} = ${value}`);
       }
     });
     
-    toast.success('OCRデータを転記しました。保存ボタンを押して確定してください。');
+    // OCRステータスを更新
+    handleFieldChange('ocr_status', 'completed');
+    
+    // 照合処理を実行（照合対象項目について）
+    performComparison(extractedData);
+    
+    // 検査結果の自動判定を実行
+    performInspectionJudgment(extractedData);
+    
+    console.log('転記完了フィールド:', updatedFields);
+    toast.success(`OCRデータを転記しました（${updatedFields.length}項目）。保存ボタンを押して確定してください。`);
+  };
+
+  // 照合処理（受入規格標準書との比較）
+  const performComparison = async (extractedData: any) => {
+    try {
+      console.log('=== 照合処理開始 ===');
+      
+      // 受入規格標準書データを取得
+      if (!record.product_grade) {
+        console.log('グレード情報がないため照合をスキップ');
+        return;
+      }
+
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: standardData, error } = await supabase
+        .from('acceptance_standards')
+        .select('*')
+        .eq('product_grade', record.product_grade)
+        .single();
+
+      if (error || !standardData) {
+        console.log('受入規格標準書が見つからないため照合をスキップ');
+        return;
+      }
+
+      // 照合対象項目の比較
+      const comparisonFields = {
+        'product_grade': { ocr: extractedData.product_grade, standard: standardData.product_grade },
+        'dimension_drawing_no': { ocr: extractedData.dimension_drawing_no, standard: standardData.standard_dimension_drawing },
+        'assembly_drawing_no': { ocr: extractedData.assembly_drawing_no, standard: standardData.standard_assembly_drawing },
+        'shell_material_spec': { ocr: extractedData.shell_material_spec, standard: standardData.shell_standard_material },
+        'shell_flange_a_material_spec': { ocr: extractedData.shell_flange_a_material_spec, standard: standardData.shell_flange_standard_material },
+        'shell_flange_b_material_spec': { ocr: extractedData.shell_flange_b_material_spec, standard: standardData.shell_flange_standard_material },
+        'cover_ring_material_spec': { ocr: extractedData.cover_ring_material_spec, standard: standardData.cover_ring_standard_material }
+      };
+
+      const newComparisonResults: Record<string, 'match' | 'mismatch' | 'pending'> = {};
+      
+      Object.entries(comparisonFields).forEach(([fieldName, { ocr, standard }]) => {
+        if (ocr && standard) {
+          newComparisonResults[fieldName] = ocr === standard ? 'match' : 'mismatch';
+          console.log(`照合結果 ${fieldName}: OCR[${ocr}] vs 標準[${standard}] = ${newComparisonResults[fieldName]}`);
+        } else {
+          newComparisonResults[fieldName] = 'pending';
+        }
+      });
+
+      setComparisonResults(newComparisonResults);
+      console.log('照合処理完了:', newComparisonResults);
+
+    } catch (error) {
+      console.error('照合処理エラー:', error);
+    }
+  };
+
+  // 検査結果の自動判定
+  const performInspectionJudgment = async (extractedData: any) => {
+    try {
+      console.log('=== 検査結果自動判定開始 ===');
+      
+      // 1. 寸法検査の自動判定
+      await performDimensionInspectionJudgment(extractedData);
+      
+      // 2. 外観・非破壊・色調検査の自動判定
+      performOtherInspectionJudgments(extractedData);
+      
+      console.log('検査結果自動判定完了');
+      
+    } catch (error) {
+      console.error('検査結果自動判定エラー:', error);
+    }
+  };
+
+  // 寸法検査の自動判定
+  const performDimensionInspectionJudgment = async (extractedData: any) => {
+    try {
+      // OCRで読み取った寸法データがあるかチェック
+      if (!extractedData.measurements || extractedData.measurements.length === 0) {
+        console.log('寸法データが不足しているため、OCRから再取得を試行');
+        
+        // 検査成績表ファイルから寸法データを再取得
+        const dimensionData = await fetchDimensionDataFromOCR();
+        if (dimensionData && dimensionData.length > 0) {
+          extractedData.measurements = dimensionData;
+          console.log('OCRから寸法データを取得:', dimensionData);
+        } else {
+          console.log('寸法データが取得できないため寸法検査は未検査のまま');
+          return;
+        }
+      }
+
+      // 受入規格標準書から寸法範囲を取得
+      if (!record.product_grade) {
+        console.log('グレード情報がないため寸法検査は未検査のまま');
+        return;
+      }
+
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: standardData, error } = await supabase
+        .from('acceptance_standards')
+        .select('*')
+        .eq('product_grade', record.product_grade)
+        .single();
+
+      if (error || !standardData) {
+        console.log('受入規格標準書が見つからないため寸法検査は未検査のまま');
+        return;
+      }
+
+      // 寸法測定結果の判定
+      let hasAbnormal = false;
+      
+      for (const measurement of extractedData.measurements) {
+        // 各測定箇所の値をチェック（A～J）
+        const dimensionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
+        
+        for (const key of dimensionKeys) {
+          const measuredValue = parseFloat(measurement[key]);
+          if (isNaN(measuredValue)) continue;
+          
+          // 標準書から対応する範囲情報を取得
+          const rangeField = `dimension_${key.toLowerCase()}_range` as keyof typeof standardData;
+          const rangeData = standardData[rangeField];
+          
+          if (rangeData && typeof rangeData === 'object' && !Array.isArray(rangeData)) {
+            const rangeObj = rangeData as any;
+            const upperLimit = rangeObj.upper_limit || rangeObj.max;
+            const lowerLimit = rangeObj.lower_limit || rangeObj.min;
+            
+            if (upperLimit !== null && lowerLimit !== null) {
+              // 範囲チェック（上限・下限を含む）
+              if (measuredValue < lowerLimit || measuredValue > upperLimit) {
+                hasAbnormal = true;
+                console.log(`寸法異常検出: ${key} = ${measuredValue} (範囲: ${lowerLimit}~${upperLimit})`);
+              } else {
+                console.log(`寸法正常: ${key} = ${measuredValue} (範囲: ${lowerLimit}~${upperLimit})`);
+              }
+            }
+          }
+        }
+      }
+      
+      // 寸法検査結果を更新
+      const dimensionResult = hasAbnormal;
+      handleFieldChange('dimension_result_abnormal', dimensionResult);
+      setTransferredFields(prev => new Set([...prev, 'dimension_result_abnormal']));
+      
+      console.log(`寸法検査結果: ${hasAbnormal ? '異常' : '正常'}`);
+      
+    } catch (error) {
+      console.error('寸法検査判定エラー:', error);
+    }
+  };
+
+  // 外観・非破壊・色調検査の自動判定
+  const performOtherInspectionJudgments = (extractedData: any) => {
+    try {
+      // 非破壊検査の判定
+      if (extractedData.ndt_inspection_result) {
+        const hasAbnormal = judgeInspectionResult(extractedData.ndt_inspection_result);
+        handleFieldChange('ndt_result_abnormal', hasAbnormal);
+        setTransferredFields(prev => new Set([...prev, 'ndt_result_abnormal']));
+        console.log(`非破壊検査結果: ${hasAbnormal ? '異常' : '正常'} (${extractedData.ndt_inspection_result})`);
+      }
+      
+      // 外観検査の判定
+      if (extractedData.appearance_inspection_result) {
+        const hasAbnormal = judgeInspectionResult(extractedData.appearance_inspection_result);
+        handleFieldChange('appearance_result_abnormal', hasAbnormal);
+        setTransferredFields(prev => new Set([...prev, 'appearance_result_abnormal']));
+        console.log(`外観検査結果: ${hasAbnormal ? '異常' : '正常'} (${extractedData.appearance_inspection_result})`);
+      }
+      
+      // 色調検査の判定
+      if (extractedData.color_tone_inspection_result) {
+        const hasAbnormal = judgeInspectionResult(extractedData.color_tone_inspection_result);
+        handleFieldChange('color_tone_result_abnormal', hasAbnormal);
+        setTransferredFields(prev => new Set([...prev, 'color_tone_result_abnormal']));
+        console.log(`色調検査結果: ${hasAbnormal ? '異常' : '正常'} (${extractedData.color_tone_inspection_result})`);
+      }
+      
+    } catch (error) {
+      console.error('その他検査判定エラー:', error);
+    }
+  };
+
+  // 検査結果文字列から異常判定を行う
+  const judgeInspectionResult = (resultText: string): boolean => {
+    if (!resultText || typeof resultText !== 'string') return false;
+    
+    const normalizedText = resultText.toLowerCase().trim();
+    
+    // 「有」が含まれている場合は異常
+    if (normalizedText.includes('有')) {
+      return true;
+    }
+    
+    // 「無」のみの場合は正常
+    if (normalizedText.includes('無') && !normalizedText.includes('有')) {
+      return false;
+    }
+    
+    // 明示的に異常を示すキーワード
+    const abnormalKeywords = ['異常', '不良', 'ng', '×', 'fail', 'error'];
+    if (abnormalKeywords.some(keyword => normalizedText.includes(keyword))) {
+      return true;
+    }
+    
+    // 明示的に正常を示すキーワード
+    const normalKeywords = ['正常', '良好', 'ok', '○', 'pass', 'good'];
+    if (normalKeywords.some(keyword => normalizedText.includes(keyword))) {
+      return false;
+    }
+    
+    // 判定できない場合はログに記録して未検査のまま（falseを返す）
+    console.log(`検査結果判定不能: "${resultText}"`);
+    return false;
+  };
+
+  // OCRから寸法データを取得
+  const fetchDimensionDataFromOCR = async (): Promise<any[] | null> => {
+    try {
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        console.log('セッションがないため寸法データ取得をスキップ');
+        return null;
+      }
+
+      // 検査成績表ファイルを探す
+      const { data: files, error: filesError } = await supabase
+        .from('uploaded_files')
+        .select('*')
+        .eq('related_record_id', record.id)
+        .eq('file_type', 'inspection_report')
+        .order('created_at', { ascending: false })
+        .limit(1);
+
+      if (filesError || !files || files.length === 0) {
+        console.log('検査成績表ファイルが見つからない');
+        return null;
+      }
+
+      const inspectionFile = files[0];
+      console.log('検査成績表ファイル発見:', inspectionFile.filename);
+
+      // OCR処理を実行
+      const ocrResponse = await fetch('/api/ocr/extract', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({
+          fileId: inspectionFile.id,
+          fileType: 'inspection_report'
+        }),
+      });
+
+      if (!ocrResponse.ok) {
+        console.error('OCR処理失敗:', ocrResponse.status, ocrResponse.statusText);
+        return null;
+      }
+
+      const ocrResult = await ocrResponse.json();
+      console.log('OCR処理結果:', ocrResult);
+
+      // 単一ファイル処理のレスポンス構造（POSTリクエスト）
+      if (ocrResult.structured_data && ocrResult.structured_data.measurements) {
+        console.log('寸法データ取得成功:', ocrResult.structured_data.measurements.length, '件');
+        return ocrResult.structured_data.measurements;
+      }
+      
+      // バッチ処理のレスポンス構造（PUTリクエスト）にも対応
+      if (ocrResult.results && ocrResult.results.length > 0) {
+        const firstResult = ocrResult.results[0];
+        if (firstResult.structured_data && firstResult.structured_data.measurements) {
+          console.log('寸法データ取得成功（バッチ）:', firstResult.structured_data.measurements.length, '件');
+          return firstResult.structured_data.measurements;
+        }
+      }
+
+      console.log('寸法データが見つかりませんでした');
+      return null;
+
+    } catch (error) {
+      console.error('寸法データ取得エラー:', error);
+      return null;
+    }
+  };
+
+  // フィールドのステータスを取得
+  const getFieldStatus = (fieldName: string): 'pending' | 'completed' | 'failed' => {
+    // 転記されたフィールドの場合
+    if (transferredFields.has(fieldName)) {
+      // 照合対象項目の場合は照合結果も考慮
+      if (comparisonResults[fieldName]) {
+        return comparisonResults[fieldName] === 'match' ? 'completed' : 'failed';
+      }
+      // 転記対象項目の場合は転記完了
+      return 'completed';
+    }
+    
+    return 'pending';
   };
 
   // 保存処理
@@ -303,12 +708,13 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                       id="record_title"
                       value={record.record_title}
                       onChange={(e) => handleFieldChange('record_title', e.target.value)}
+                      className="h-9"
                     />
                   </div>
                   <div>
                     <Label htmlFor="status">ステータス</Label>
                     <Select value={record.status} onValueChange={(value) => handleFieldChange('status', value)}>
-                      <SelectTrigger>
+                      <SelectTrigger className="h-9">
                         <SelectValue />
                       </SelectTrigger>
                       <SelectContent>
@@ -328,6 +734,7 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                     value={record.record_description || ''}
                     onChange={(e) => handleFieldChange('record_description', e.target.value)}
                     placeholder="記録表の説明を入力してください"
+                    className="h-20 resize-none"
                   />
                 </div>
 
@@ -337,17 +744,23 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                       label="検査日"
                       value={record.inspection_date}
                       onChange={(value) => handleFieldChange('inspection_date', value)}
-                      type="transfer"
-                      status="pending"
+                      type={fieldClassification.inspection_date === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('inspection_date')}
                       placeholder="YYYY-MM-DD"
+                      disabled={fieldClassification.inspection_date === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                   <div>
-                    <Label htmlFor="inspector_name">検査員</Label>
-                    <Input
-                      id="inspector_name"
-                      value={record.inspector_name || ''}
-                      onChange={(e) => handleFieldChange('inspector_name', e.target.value)}
+                    <DataFieldWithStatus
+                      label="検査員"
+                      value={record.inspector_name}
+                      onChange={(value) => handleFieldChange('inspector_name', value)}
+                      type={fieldClassification.inspector_name === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('inspector_name')}
+                      placeholder="検査員名を入力"
+                      disabled={fieldClassification.inspector_name === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                 </div>
@@ -363,9 +776,10 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                       label="グレード"
                       value={record.product_grade}
                       onChange={(value) => handleFieldChange('product_grade', value)}
-                      type="comparison"
-                      status="pending"
+                      type={fieldClassification.product_grade === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('product_grade')}
                       disabled={true}
+                      isEditMode={false}
                     />
                   </div>
                   <div>
@@ -373,9 +787,10 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                       label="数量"
                       value={record.quantity}
                       onChange={(value) => handleFieldChange('quantity', parseInt(value) || null)}
-                      type="transfer"
-                      status="pending"
+                      type={fieldClassification.quantity === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('quantity')}
                       placeholder="数量を入力"
+                      isEditMode={false}
                     />
                   </div>
                 </div>
@@ -385,9 +800,10 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                     label="容器番号"
                     value={record.container_serial_no}
                     onChange={(value) => handleFieldChange('container_serial_no', value)}
-                    type="transfer"
-                    status="pending"
+                    type={fieldClassification.container_serial_no === 'comparison' ? 'comparison' : 'transfer'}
+                    status={getFieldStatus('container_serial_no')}
                     placeholder="容器番号を入力"
+                    isEditMode={false}
                   />
                 </div>
 
@@ -397,9 +813,10 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                       label="寸法図面番号"
                       value={record.dimension_drawing_no}
                       onChange={(value) => handleFieldChange('dimension_drawing_no', value)}
-                      type="comparison"
-                      status="pending"
-                      disabled={true}
+                      type={fieldClassification.dimension_drawing_no === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('dimension_drawing_no')}
+                      disabled={fieldClassification.dimension_drawing_no === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                   <div>
@@ -407,9 +824,10 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                       label="組立図面番号"
                       value={record.assembly_drawing_no}
                       onChange={(value) => handleFieldChange('assembly_drawing_no', value)}
-                      type="comparison"
-                      status="pending"
-                      disabled={true}
+                      type={fieldClassification.assembly_drawing_no === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('assembly_drawing_no')}
+                      disabled={fieldClassification.assembly_drawing_no === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                 </div>
@@ -421,84 +839,108 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
                 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label htmlFor="shell_manufacturing_no">シェル製造番号</Label>
-                    <Input
-                      id="shell_manufacturing_no"
-                      value={record.shell_manufacturing_no || ''}
-                      onChange={(e) => handleFieldChange('shell_manufacturing_no', e.target.value)}
+                    <DataFieldWithStatus
+                      label="シェル製造番号"
+                      value={record.shell_manufacturing_no || null}
+                      onChange={(value) => handleFieldChange('shell_manufacturing_no', value)}
+                      type={fieldClassification.shell_manufacturing_no === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('shell_manufacturing_no')}
                       placeholder="例: MS-001234"
+                      disabled={fieldClassification.shell_manufacturing_no === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                   <div>
-                    <Label htmlFor="shell_material_spec">シェル材質</Label>
-                    <Input
-                      id="shell_material_spec"
-                      value={record.shell_material_spec || ''}
-                      onChange={(e) => handleFieldChange('shell_material_spec', e.target.value)}
+                    <DataFieldWithStatus
+                      label="シェル材質"
+                      value={record.shell_material_spec || null}
+                      onChange={(value) => handleFieldChange('shell_material_spec', value)}
+                      type={fieldClassification.shell_material_spec === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('shell_material_spec')}
+                      disabled={fieldClassification.shell_material_spec === 'comparison'}
                       placeholder="例: A5052TD-H32"
+                      isEditMode={false}
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label htmlFor="shell_flange_a_manufacturing_no">フランジA製造番号</Label>
-                    <Input
-                      id="shell_flange_a_manufacturing_no"
-                      value={record.shell_flange_a_manufacturing_no || ''}
-                      onChange={(e) => handleFieldChange('shell_flange_a_manufacturing_no', e.target.value)}
+                    <DataFieldWithStatus
+                      label="フランジA製造番号"
+                      value={record.shell_flange_a_manufacturing_no || null}
+                      onChange={(value) => handleFieldChange('shell_flange_a_manufacturing_no', value)}
+                      type={fieldClassification.shell_flange_a_manufacturing_no === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('shell_flange_a_manufacturing_no')}
                       placeholder="例: FA-001234"
+                      disabled={fieldClassification.shell_flange_a_manufacturing_no === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                   <div>
-                    <Label htmlFor="shell_flange_a_material_spec">フランジA材質</Label>
-                    <Input
-                      id="shell_flange_a_material_spec"
-                      value={record.shell_flange_a_material_spec || ''}
-                      onChange={(e) => handleFieldChange('shell_flange_a_material_spec', e.target.value)}
+                    <DataFieldWithStatus
+                      label="フランジA材質"
+                      value={record.shell_flange_a_material_spec || null}
+                      onChange={(value) => handleFieldChange('shell_flange_a_material_spec', value)}
+                      type={fieldClassification.shell_flange_a_material_spec === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('shell_flange_a_material_spec')}
+                      disabled={fieldClassification.shell_flange_a_material_spec === 'comparison'}
                       placeholder="例: A5052BE-H112"
+                      isEditMode={false}
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label htmlFor="shell_flange_b_manufacturing_no">フランジB製造番号</Label>
-                    <Input
-                      id="shell_flange_b_manufacturing_no"
-                      value={record.shell_flange_b_manufacturing_no || ''}
-                      onChange={(e) => handleFieldChange('shell_flange_b_manufacturing_no', e.target.value)}
+                    <DataFieldWithStatus
+                      label="フランジB製造番号"
+                      value={record.shell_flange_b_manufacturing_no || null}
+                      onChange={(value) => handleFieldChange('shell_flange_b_manufacturing_no', value)}
+                      type={fieldClassification.shell_flange_b_manufacturing_no === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('shell_flange_b_manufacturing_no')}
                       placeholder="例: FB-001234"
+                      disabled={fieldClassification.shell_flange_b_manufacturing_no === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                   <div>
-                    <Label htmlFor="shell_flange_b_material_spec">フランジB材質</Label>
-                    <Input
-                      id="shell_flange_b_material_spec"
-                      value={record.shell_flange_b_material_spec || ''}
-                      onChange={(e) => handleFieldChange('shell_flange_b_material_spec', e.target.value)}
+                    <DataFieldWithStatus
+                      label="フランジB材質"
+                      value={record.shell_flange_b_material_spec || null}
+                      onChange={(value) => handleFieldChange('shell_flange_b_material_spec', value)}
+                      type={fieldClassification.shell_flange_b_material_spec === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('shell_flange_b_material_spec')}
+                      disabled={fieldClassification.shell_flange_b_material_spec === 'comparison'}
                       placeholder="例: A5052BE-H112"
+                      isEditMode={false}
                     />
                   </div>
                 </div>
 
                 <div className="grid grid-cols-2 gap-4">
                   <div>
-                    <Label htmlFor="cover_ring_manufacturing_no">カバーリング製造番号</Label>
-                    <Input
-                      id="cover_ring_manufacturing_no"
-                      value={record.cover_ring_manufacturing_no || ''}
-                      onChange={(e) => handleFieldChange('cover_ring_manufacturing_no', e.target.value)}
+                    <DataFieldWithStatus
+                      label="カバーリング製造番号"
+                      value={record.cover_ring_manufacturing_no || null}
+                      onChange={(value) => handleFieldChange('cover_ring_manufacturing_no', value)}
+                      type={fieldClassification.cover_ring_manufacturing_no === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('cover_ring_manufacturing_no')}
                       placeholder="例: CR-001234"
+                      disabled={fieldClassification.cover_ring_manufacturing_no === 'comparison'}
+                      isEditMode={false}
                     />
                   </div>
                   <div>
-                    <Label htmlFor="cover_ring_material_spec">カバーリング材質</Label>
-                    <Input
-                      id="cover_ring_material_spec"
-                      value={record.cover_ring_material_spec || ''}
-                      onChange={(e) => handleFieldChange('cover_ring_material_spec', e.target.value)}
+                    <DataFieldWithStatus
+                      label="カバーリング材質"
+                      value={record.cover_ring_material_spec || null}
+                      onChange={(value) => handleFieldChange('cover_ring_material_spec', value)}
+                      type={fieldClassification.cover_ring_material_spec === 'comparison' ? 'comparison' : 'transfer'}
+                      status={getFieldStatus('cover_ring_material_spec')}
+                      disabled={fieldClassification.cover_ring_material_spec === 'comparison'}
                       placeholder="例: A5052TD-H32"
+                      isEditMode={false}
                     />
                   </div>
                 </div>
@@ -508,38 +950,68 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
               <div className="space-y-4">
                 <h3 className="font-medium text-sm text-muted-foreground">検査結果</h3>
                 
-                <div className="grid grid-cols-2 gap-4">
-                  <div>
-                    <Label className="text-sm">寸法検査</Label>
+                <div className="space-y-3">
+                  {/* 寸法検査 */}
+                  <div className="flex items-center gap-4">
+                    <div className="w-24 text-sm font-medium text-gray-700">寸法検査</div>
+                    <div className="flex-1">
                     <InspectionStatusSelect
                       value={getDisplayStatus(record.dimension_result_abnormal)}
                       onValueChange={(status) => handleInspectionStatusChange('dimension_result_abnormal', status)}
                       disabled={record.ocr_status !== 'completed'}
-                    />
+                        className="w-32"
+                      />
+                    </div>
+                    {cachedOCRData?.measurements && cachedOCRData.measurements.length > 0 && (
+                      <Button 
+                        size="sm" 
+                        variant="outline"
+                        onClick={() => setShowDimensionDetail(true)}
+                        className="h-9"
+                      >
+                        <Eye className="h-3 w-3 mr-1" />
+                        寸法詳細
+                      </Button>
+                    )}
                   </div>
-                  <div>
-                    <Label className="text-sm">非破壊検査</Label>
+                  
+                  {/* 非破壊検査 */}
+                  <div className="flex items-center gap-4">
+                    <div className="w-24 text-sm font-medium text-gray-700">非破壊検査</div>
+                    <div className="flex-1">
                     <InspectionStatusSelect
                       value={getDisplayStatus(record.ndt_result_abnormal)}
                       onValueChange={(status) => handleInspectionStatusChange('ndt_result_abnormal', status)}
                       disabled={record.ocr_status !== 'completed'}
+                        className="w-32"
                     />
+                    </div>
                   </div>
-                  <div>
-                    <Label className="text-sm">外観検査</Label>
+                  
+                  {/* 外観検査 */}
+                  <div className="flex items-center gap-4">
+                    <div className="w-24 text-sm font-medium text-gray-700">外観検査</div>
+                    <div className="flex-1">
                     <InspectionStatusSelect
                       value={getDisplayStatus(record.appearance_result_abnormal)}
                       onValueChange={(status) => handleInspectionStatusChange('appearance_result_abnormal', status)}
                       disabled={record.ocr_status !== 'completed'}
+                        className="w-32"
                     />
+                    </div>
                   </div>
-                  <div>
-                    <Label className="text-sm">色調検査</Label>
+                  
+                  {/* 色調検査 */}
+                  <div className="flex items-center gap-4">
+                    <div className="w-24 text-sm font-medium text-gray-700">色調検査</div>
+                    <div className="flex-1">
                     <InspectionStatusSelect
                       value={getDisplayStatus(record.color_tone_result_abnormal)}
                       onValueChange={(status) => handleInspectionStatusChange('color_tone_result_abnormal', status)}
                       disabled={record.ocr_status !== 'completed'}
+                        className="w-32"
                     />
+                    </div>
                   </div>
                 </div>
               </div>
@@ -576,6 +1048,14 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
           </Card>
         </div>
       </div>
+      
+      {/* 寸法データ詳細モーダル */}
+      <DimensionDetailModal
+        isOpen={showDimensionDetail}
+        onClose={() => setShowDimensionDetail(false)}
+        measurements={cachedOCRData?.measurements || []}
+        fileName="OCR抽出データ"
+      />
     </div>
   );
 }

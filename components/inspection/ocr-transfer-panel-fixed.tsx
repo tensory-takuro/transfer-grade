@@ -5,6 +5,8 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
 import { 
   Upload, 
@@ -37,6 +39,13 @@ interface UploadedFile {
   ocr_extracted_data?: any;
 }
 
+// ファイル種別の定義
+const FILE_TYPE_OPTIONS = [
+  { value: 'inspection_report', label: '検査成績表' },
+  { value: 'mill_sheet_list', label: 'ミルシート一覧' },
+  { value: 'material_inspection_report', label: '材料検査成績表' },
+];
+
 export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelProps) {
   const [activeTab, setActiveTab] = useState('upload');
   const [uploadedFiles, setUploadedFiles] = useState<UploadedFile[]>([]);
@@ -46,6 +55,53 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
   const [transferring, setTransferring] = useState(false);
   const [showOCRModal, setShowOCRModal] = useState(false);
   const [modalFile, setModalFile] = useState<UploadedFile | null>(null);
+  const [selectedFileType, setSelectedFileType] = useState<string>('inspection_report');
+  const [uploadingFiles, setUploadingFiles] = useState<File[]>([]);
+  const [updatingFileType, setUpdatingFileType] = useState<string | null>(null);
+
+  // ファイル種別更新機能
+  const handleFileTypeUpdate = async (fileId: string, newFileType: string) => {
+    try {
+      setUpdatingFileType(fileId);
+      
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証が必要です');
+      }
+
+      // データベースのファイル種別を更新
+      const { data, error } = await supabase
+        .from('uploaded_files')
+        .update({ file_type: newFileType })
+        .eq('id', fileId)
+        .eq('uploaded_by', session.user.id) // セキュリティ確保
+        .select()
+        .single();
+
+      if (error) {
+        console.error('ファイル種別更新エラー:', error);
+        throw error;
+      }
+
+      // ローカル状態を更新
+      setUploadedFiles(prev => 
+        prev.map(file => 
+          file.id === fileId 
+            ? { ...file, file_type: newFileType }
+            : file
+        )
+      );
+
+      toast.success(`ファイル種別を「${FILE_TYPE_OPTIONS.find(opt => opt.value === newFileType)?.label}」に更新しました`);
+
+    } catch (error) {
+      console.error('ファイル種別更新失敗:', error);
+      toast.error('ファイル種別の更新に失敗しました');
+    } finally {
+      setUpdatingFileType(null);
+    }
+  };
 
   // 既存ファイルの取得（テストAPIも使用）
   const fetchExistingFiles = async () => {
@@ -84,12 +140,12 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
         console.log('テストAPIエラー:', testError);
       }
       
-      // 直接Supabaseクエリ
+      // 直接Supabaseクエリ（全ファイル種別を取得、未設定も含む）
       const { data: files, error } = await supabase
         .from('uploaded_files')
         .select('*')
         .eq('related_record_id', recordId)
-        .eq('file_type', 'inspection_report')
+        .in('file_type', ['inspection_report', 'mill_sheet_list', 'material_inspection_report', 'unassigned'])
         .order('created_at', { ascending: false });
 
       console.log('=== Supabaseクエリ結果 ===');
@@ -199,7 +255,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
 
       console.log('=== 既存APIを使用したアップロード開始 ===');
       
-      const uploadResults = [];
+      const uploadResults: UploadedFile[] = [];
       
       // ファイルを1つずつ処理（安定性向上）
       for (let i = 0; i < files.length; i++) {
@@ -215,7 +271,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
           
           const formData = new FormData();
           formData.append('file', file);
-          formData.append('file_type', 'inspection_report');
+          formData.append('file_type', 'unassigned'); // 未設定として保存
           formData.append('filename', file.name);
           
           console.log('FormData作成完了:', {
@@ -354,6 +410,14 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
   // OCR処理実行
   const handleOCRProcess = async (file: UploadedFile) => {
     try {
+      // ファイル種別が未設定の場合は警告
+      if (file.file_type === 'unassigned') {
+        toast.error('ファイル種別を選択してからOCR処理を実行してください', {
+          description: 'アップロード済みファイル一覧でファイル種別を選択してください'
+        });
+        return;
+      }
+
       setLoading(true);
       setSelectedFile(file);
       
@@ -526,16 +590,18 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
           <TabsContent value="upload" className="space-y-4 mt-4">
             <Card>
               <CardHeader>
-                <CardTitle className="text-base">検査成績表アップロード</CardTitle>
+                <CardTitle className="text-base">検査文書アップロード</CardTitle>
                 <CardDescription>
-                  OCR処理する検査成績表をアップロードしてください
+                  OCR処理する検査関連文書をアップロードしてください
                 </CardDescription>
               </CardHeader>
-              <CardContent>
+              <CardContent className="space-y-4">
+                
+                {/* ファイルアップロードエリア */}
                 <div className="text-center p-8 border-2 border-dashed border-muted-foreground/25 rounded-lg">
                   <FileText className="h-12 w-12 mx-auto text-muted-foreground mb-4" />
                   <p className="text-muted-foreground mb-4">
-                    PDF、PNG、JPEGファイルをアップロード
+                    PDF、PNG、JPEGファイルを一括アップロード
                   </p>
                   <div className="relative">
                     <input
@@ -560,25 +626,64 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                       )}
                     </Button>
                   </div>
+                  <p className="text-xs text-muted-foreground mt-2">
+                    アップロード後に各ファイルの種別を選択してください
+                  </p>
                 </div>
 
                 {/* アップロード済みファイル一覧 */}
                 {uploadedFiles.length > 0 && (
                   <div className="mt-4">
                     <h4 className="font-medium mb-2">アップロード済みファイル</h4>
+                    <p className="text-xs text-muted-foreground mb-2">
+                      各ファイルの種別を選択してからOCR処理を実行してください
+                    </p>
                     <div className="space-y-2">
                       {uploadedFiles.map((file, index) => (
-                        <div key={file.id} className="flex items-center justify-between p-2 border rounded">
-                          <div className="flex items-center gap-2">
+                        <div key={file.id} className="flex items-center justify-between p-3 border rounded">
+                          <div className="flex items-center gap-2 flex-1">
                             <FileText className="h-4 w-4" />
-                            <div>
-                              <span className="text-sm">{file.filename}</span>
+                            <div className="flex-1">
+                              <span className="text-sm font-medium">{file.filename}</span>
                               <div className="text-xs text-muted-foreground">
                                 ID: {file.id}
                               </div>
                             </div>
                           </div>
-                          {getOCRStatusBadge(file.ocr_processing_status)}
+                          
+                          {/* ファイル種別選択 */}
+                          <div className="flex items-center gap-2">
+                            <div className="min-w-[140px]">
+                              <Select 
+                                value={file.file_type === 'unassigned' ? '' : file.file_type} 
+                                onValueChange={(value) => handleFileTypeUpdate(file.id, value)}
+                                disabled={updatingFileType === file.id}
+                              >
+                                <SelectTrigger className={`h-8 text-xs ${
+                                  file.file_type === 'unassigned' 
+                                    ? 'border-orange-500 bg-orange-50 dark:bg-orange-950' 
+                                    : ''
+                                }`}>
+                                  {updatingFileType === file.id ? (
+                                    <div className="flex items-center gap-1">
+                                      <Loader2 className="h-3 w-3 animate-spin" />
+                                      <span>更新中...</span>
+                                    </div>
+                                  ) : (
+                                    <SelectValue placeholder="⚠️ 種別を選択" />
+                                  )}
+                                </SelectTrigger>
+                                <SelectContent>
+                                  {FILE_TYPE_OPTIONS.map((option) => (
+                                    <SelectItem key={option.value} value={option.value} className="text-xs">
+                                      {option.label}
+                                    </SelectItem>
+                                  ))}
+                                </SelectContent>
+                              </Select>
+                            </div>
+                            {getOCRStatusBadge(file.ocr_processing_status)}
+                          </div>
                         </div>
                       ))}
                     </div>
@@ -607,13 +712,18 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                 ) : (
                   <div className="space-y-3">
                     {uploadedFiles.map((file, index) => (
-                      <div key={file.id} className="flex items-center justify-between p-3 border rounded">
+                      <div key={file.id} className={`flex items-center justify-between p-3 border rounded ${
+                        file.file_type === 'unassigned' ? 'border-orange-500 bg-orange-50 dark:bg-orange-950' : ''
+                      }`}>
                         <div className="flex items-center gap-3">
                           <Image className="h-5 w-5 text-muted-foreground" />
                           <div>
                             <p className="font-medium text-sm">{file.filename}</p>
                             <p className="text-xs text-muted-foreground">
-                              ID: {file.id} | {getOCRStatusBadge(file.ocr_processing_status)}
+                              {file.file_type === 'unassigned' 
+                                ? '⚠️ ファイル種別未設定' 
+                                : FILE_TYPE_OPTIONS.find(opt => opt.value === file.file_type)?.label || file.file_type
+                              } | ID: {file.id} | {getOCRStatusBadge(file.ocr_processing_status)}
                             </p>
                           </div>
                         </div>
@@ -636,7 +746,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                             
                             handleOCRProcess(file);
                           }}
-                          disabled={loading || file.ocr_processing_status === 'completed'}
+                          disabled={loading || file.ocr_processing_status === 'completed' || file.file_type === 'unassigned'}
                         >
                           {loading && selectedFile?.id === file.id ? (
                             <>
@@ -647,6 +757,11 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                             <>
                               <CheckCircle className="h-4 w-4 mr-1" />
                               完了
+                            </>
+                          ) : file.file_type === 'unassigned' ? (
+                            <>
+                              <AlertTriangle className="h-4 w-4 mr-1" />
+                              種別選択必要
                             </>
                           ) : (
                             <>
@@ -690,7 +805,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                             <div>
                               <p className="font-medium text-sm">{file.filename}</p>
                               <p className="text-xs text-muted-foreground">
-                                OCR処理完了 | 信頼度: {file.ocr_confidence_score ? Math.round(file.ocr_confidence_score * 100) : '--'}%
+                                {FILE_TYPE_OPTIONS.find(opt => opt.value === file.file_type)?.label || file.file_type} | OCR処理完了 | 信頼度: {file.ocr_confidence_score ? Math.round(file.ocr_confidence_score * 100) : '--'}%
                               </p>
                             </div>
                           </div>

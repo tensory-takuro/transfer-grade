@@ -241,9 +241,19 @@ export function FileUploadZone({
               <div className="text-lg font-bold">{fileStats.material_inspection_report}</div>
               <div className="text-xs-dense">材料検査成績表</div>
             </div>
-            <div className="text-center p-2 bg-yellow-100 dark:bg-yellow-900 rounded">
-              <div className="text-lg font-bold">{fileStats.unassigned}</div>
-              <div className="text-xs-dense">種別未選択</div>
+            <div className={`text-center p-2 rounded border-2 ${
+              fileStats.unassigned > 0 
+                ? 'bg-orange-100 dark:bg-orange-900 border-orange-500 animate-pulse' 
+                : 'bg-green-100 dark:bg-green-900 border-green-500'
+            }`}>
+              <div className={`text-lg font-bold ${
+                fileStats.unassigned > 0 ? 'text-orange-700' : 'text-green-700'
+              }`}>
+                {fileStats.unassigned}
+              </div>
+              <div className="text-xs-dense">
+                {fileStats.unassigned > 0 ? '⚠️ 種別未選択' : '✅ 全て選択済み'}
+              </div>
             </div>
           </div>
         )}
@@ -289,8 +299,10 @@ export function FileUploadZone({
                     value={fileInfo.fileType || ''}
                     onValueChange={(value) => updateFileType(fileInfo.id, value as FileType)}
                   >
-                    <SelectTrigger className="h-8 text-xs-dense">
-                      <SelectValue placeholder="種別を選択" />
+                    <SelectTrigger className={`h-8 text-xs-dense ${
+                      !fileInfo.fileType ? 'border-orange-500 bg-orange-50 text-orange-700' : ''
+                    }`}>
+                      <SelectValue placeholder="⚠️ 種別を選択" />
                     </SelectTrigger>
                     <SelectContent>
                       {Object.entries(FILE_TYPES).map(([key, label]) => (
@@ -300,6 +312,9 @@ export function FileUploadZone({
                       ))}
                     </SelectContent>
                   </Select>
+                  {!fileInfo.fileType && (
+                    <p className="text-xs text-orange-600 mt-1">必須</p>
+                  )}
                 </div>
 
                 {/* 削除ボタン */}
@@ -319,9 +334,9 @@ export function FileUploadZone({
 
         {/* 注意事項 */}
         <div className="text-xs-dense text-muted-foreground bg-muted/50 p-2 rounded">
-          <p><strong>注意:</strong></p>
+          <p><strong>⚠️ 重要な注意事項:</strong></p>
           <ul className="list-disc list-inside space-y-1 mt-1">
-            <li>各ファイルの種別を正しく選択してください</li>
+            <li><strong className="text-orange-600">各ファイルの種別選択は必須です</strong>（検査成績表・ミルシート一覧・材料検査成績表）</li>
             <li>ファイル名に日付情報（YYYYMMDD形式）を含めると受入日が自動設定されます</li>
             <li>PDF内の文字またはPNG画像内の文字が明瞭であることを確認してください（OCR精度向上のため）</li>
             <li>スキャンされた画像は300dpi以上の高解像度を推奨します</li>

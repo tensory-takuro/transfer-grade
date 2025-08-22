@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '@/lib/types/supabase';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
-import { extractTextFromFile, generateStructuredData, OCRResult, StructuredData } from '@/lib/ai/gemini-client';
+import { SupabaseClient } from '@supabase/supabase-js';
+import { extractTextFromFile, generateStructuredData, extractStructuredDataDirectly, OCRResult, StructuredData } from '@/lib/ai/gemini-client';
 
 // ファイル種別の定義
 type FileType = 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report';
@@ -62,8 +63,10 @@ export async function POST(request: NextRequest) {
 
     // フロントエンドからのリクエストフィールドを確認（fileId または file_id）
     const file_id = requestBody.fileId || requestBody.file_id;
+    const requestedFileType = requestBody.file_type;
     console.log('Received fileId:', requestBody.fileId);
     console.log('Received file_id:', requestBody.file_id);
+    console.log('Received file_type:', requestBody.file_type);
     console.log('Final file_id:', file_id);
 
     if (!file_id) {
@@ -92,6 +95,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // ファイル種別を決定（リクエストで指定されたものを優先、なければDBの値を使用）
+    const finalFileType = requestedFileType || fileData.file_type;
+    console.log('ファイル種別決定:', {
+      dbFileType: fileData.file_type,
+      requestedFileType: requestedFileType,
+      finalFileType: finalFileType
+    });
+
     // Supabase Storageからファイルをダウンロード
     const { data: fileBuffer, error: downloadError } = await supabase.storage
       .from('documents')
@@ -108,41 +119,67 @@ export async function POST(request: NextRequest) {
     const buffer = Buffer.from(await fileBuffer.arrayBuffer());
     const mimeType = fileData.mime_type || 'application/pdf';
 
-    console.log(`OCR処理開始: ${fileData.filename} (${fileData.file_type})`);
+    console.log(`高速OCR処理開始: ${fileData.filename} (${fileData.file_type})`);
 
-    // OCR処理実行
-    const ocrResult = await extractTextFromFile(
-      buffer,
-      mimeType,
-      fileData.filename
-    );
-
-    if (ocrResult.error) {
-      return NextResponse.json({
+    // キャッシュチェック: 既にOCR処理済みかチェック
+    if (fileData.ocr_extracted_data && fileData.ocr_processing_status === 'completed') {
+      console.log('キャッシュされたOCR結果を使用:', fileData.filename);
+      
+      const cachedResult: OCRProcessingResult = {
         file_id: fileData.id,
         filename: fileData.filename,
-        file_type: fileData.file_type,
-        processing_status: 'failed',
-        error_message: ocrResult.error,
-        ocr_result: ocrResult,
-      } as OCRProcessingResult, { status: 500 });
+        file_type: fileData.file_type as FileType,
+        ocr_result: {
+          extractedText: 'Cached result',
+          confidence: fileData.ocr_confidence_score || 0.7,
+          processing_time: 0,
+        },
+        structured_data: fileData.ocr_extracted_data as any as StructuredData,
+        processing_status: 'success',
+      };
+      
+      return NextResponse.json(cachedResult, { status: 200 });
     }
 
-    // 構造化データ生成
-    const structuredData = await generateStructuredData(
-      ocrResult.extractedText,
-      fileData.file_type as FileType,
-      fileData.filename
+    // 高速処理: 1回のAPI呼び出しで構造化データを直接取得
+    const structuredData = await extractStructuredDataDirectly(
+      buffer,
+      mimeType,
+      fileData.filename,
+      finalFileType as FileType
     );
 
-    // 処理ステータスの判定（基準を緩和）
+    // OCR結果オブジェクトを生成（高速処理用）
+    const ocrResult: OCRResult = {
+      extractedText: 'Fast processing - text extraction skipped',
+      confidence: structuredData.confidence_score,
+      processing_time: 0, // 実際の時間は後で設定
+    };
+
+    // 高速処理のステータス判定
     let processingStatus: 'success' | 'partial' | 'failed' = 'success';
     
-    // テキストが抽出されていれば最低でもpartialとする
-    if (ocrResult.extractedText && ocrResult.extractedText.trim().length > 0) {
-      if (ocrResult.confidence >= 0.5 && structuredData.confidence_score >= 0.5) {
+    // 構造化データの内容で判定（ファイル種別に応じて）
+    if (finalFileType === 'inspection_report') {
+      if (structuredData.product_grade && structuredData.measurements && structuredData.measurements.length > 0) {
         processingStatus = 'success';
-      } else if (ocrResult.confidence >= 0.2 || structuredData.confidence_score >= 0.2) {
+      } else if (structuredData.product_grade || (structuredData.measurements && structuredData.measurements.length > 0)) {
+        processingStatus = 'partial';
+      } else {
+        processingStatus = 'failed';
+      }
+    } else if (finalFileType === 'mill_sheet_list') {
+      if (structuredData.container_no && (structuredData.shell_no || structuredData.shell_flange_a_no)) {
+        processingStatus = 'success';
+      } else if (structuredData.container_no || structuredData.shell_no) {
+        processingStatus = 'partial';
+      } else {
+        processingStatus = 'failed';
+      }
+    } else if (finalFileType === 'material_inspection_report') {
+      if (structuredData.product_spec && structuredData.manufacturing_no) {
+        processingStatus = 'success';
+      } else if (structuredData.product_spec || structuredData.manufacturing_no) {
         processingStatus = 'partial';
       } else {
         processingStatus = 'failed';
@@ -150,19 +187,27 @@ export async function POST(request: NextRequest) {
     } else {
       processingStatus = 'failed';
     }
-
-    console.log(`ステータス判定: OCR信頼度=${ocrResult.confidence}, 構造化信頼度=${structuredData.confidence_score}, 最終ステータス=${processingStatus}`);
+    
+    console.log(`高速OCR処理完了: ${fileData.filename} - ステータス: ${processingStatus}, 信頼度: ${structuredData.confidence_score}`);
 
     // OCR結果をuploaded_filesテーブルに保存
     const dbStatus = processingStatus === 'success' ? 'completed' : processingStatus;
+    const updateData: any = {
+      ocr_extracted_data: structuredData as any,
+      ocr_confidence_score: structuredData.confidence_score,
+      ocr_processing_status: dbStatus,
+      updated_at: new Date().toISOString(),
+    };
+
+    // ファイル種別が変更された場合は更新
+    if (finalFileType !== fileData.file_type) {
+      updateData.file_type = finalFileType;
+      console.log(`ファイル種別を更新: ${fileData.file_type} → ${finalFileType}`);
+    }
+
     const { error: saveError } = await supabase
       .from('uploaded_files')
-      .update({
-        ocr_extracted_data: structuredData,
-        ocr_confidence_score: structuredData.confidence_score,
-        ocr_processing_status: dbStatus,
-        updated_at: new Date().toISOString(),
-      })
+      .update(updateData)
       .eq('id', fileData.id);
 
     if (saveError) {
@@ -189,10 +234,13 @@ export async function POST(request: NextRequest) {
 
     console.log(`OCR結果をデータベースに保存完了: ${fileData.filename}`);
 
+    // 各文書種別に応じて専用テーブルにも保存
+    await saveToSpecificTable(supabase, fileData.id, finalFileType, structuredData);
+
     const result: OCRProcessingResult = {
       file_id: fileData.id,
       filename: fileData.filename,
-      file_type: fileData.file_type as FileType,
+      file_type: finalFileType as FileType,
       ocr_result: ocrResult,
       structured_data: structuredData,
       processing_status: processingStatus,
@@ -222,6 +270,102 @@ export async function POST(request: NextRequest) {
   }
 }
 
+// 各文書種別に応じて専用テーブルに保存する関数
+async function saveToSpecificTable(
+  supabase: SupabaseClient<Database>,
+  fileId: string,
+  fileType: string,
+  structuredData: StructuredData
+) {
+  try {
+    console.log(`専用テーブルへの保存開始: ${fileType}`);
+    
+    switch (fileType) {
+      case 'inspection_report':
+        const inspectionData = {
+          source_file_id: fileId,
+          product_grade: structuredData.product_grade || null,
+          file_name: structuredData.file_name || null,
+          container_serial_no_text: structuredData.container_serial_no_text || null,
+          declared_quantity: structuredData.declared_quantity || null,
+          dimension_drawing_no: structuredData.dimension_drawing_no || null,
+          assembly_drawing_no: structuredData.assembly_drawing_no || null,
+          measurements: structuredData.measurements ? JSON.parse(JSON.stringify(structuredData.measurements)) : null,
+          ndt_inspection_result: structuredData.ndt_inspection_result || null,
+          appearance_inspection_result: structuredData.appearance_inspection_result || null,
+          color_tone_inspection_result: structuredData.color_tone_inspection_result || null,
+          ocr_confidence_score: structuredData.confidence_score || 0,
+          ocr_processing_status: 'completed',
+          raw_ocr_text: structuredData.extracted_text || null,
+        };
+        
+        const { error: inspectionError } = await supabase
+          .from('inspection_reports')
+          .insert(inspectionData);
+          
+        if (inspectionError) {
+          console.error('検査成績表テーブル保存エラー:', inspectionError);
+        } else {
+          console.log('検査成績表テーブルに保存完了');
+        }
+        break;
+
+      case 'mill_sheet_list':
+        const millSheetData = {
+          source_file_id: fileId,
+          container_no: structuredData.container_no || null,
+          shell_no: structuredData.shell_no || null,
+          shell_flange_a_no: structuredData.shell_flange_a_no || null,
+          shell_flange_b_no: structuredData.shell_flange_b_no || null,
+          cover_ring_no: structuredData.cover_ring_no || null,
+          ocr_confidence_score: structuredData.confidence_score || 0,
+          ocr_processing_status: 'completed',
+          raw_ocr_text: structuredData.extracted_text || null,
+        };
+        
+        const { error: millSheetError } = await supabase
+          .from('mill_sheet_lists')
+          .insert(millSheetData);
+          
+        if (millSheetError) {
+          console.error('ミルシート一覧テーブル保存エラー:', millSheetError);
+        } else {
+          console.log('ミルシート一覧テーブルに保存完了');
+        }
+        break;
+
+      case 'material_inspection_report':
+        const materialData = {
+          source_file_id: fileId,
+          product_spec: structuredData.product_spec || null,
+          part_name: structuredData.part_name || null,
+          manufacturing_no: structuredData.manufacturing_no || null,
+          chemical_composition: structuredData.chemical_composition ? JSON.parse(JSON.stringify(structuredData.chemical_composition)) : null,
+          mechanical_properties: structuredData.mechanical_properties ? JSON.parse(JSON.stringify(structuredData.mechanical_properties)) : null,
+          ocr_confidence_score: structuredData.confidence_score || 0,
+          ocr_processing_status: 'completed',
+          raw_ocr_text: structuredData.extracted_text || null,
+        };
+        
+        const { error: materialError } = await supabase
+          .from('material_inspection_reports')
+          .insert(materialData);
+          
+        if (materialError) {
+          console.error('材料検査成績表テーブル保存エラー:', materialError);
+        } else {
+          console.log('材料検査成績表テーブルに保存完了');
+        }
+        break;
+
+      default:
+        console.log(`未対応のファイル種別: ${fileType}`);
+    }
+  } catch (error) {
+    console.error('専用テーブル保存処理でエラー:', error);
+  }
+}
+
 // バッチ処理用のエンドポイント
 export async function PUT(request: NextRequest) {
   try {
@@ -232,7 +376,11 @@ export async function PUT(request: NextRequest) {
     }
     const token = authHeader.substring(7);
 
-    const { supabase, user } = await getSupabaseFromRequest(request);
+    const authResult = await getSupabaseFromRequest(request);
+    if (!authResult.supabase || !authResult.user) {
+      return NextResponse.json({ error: '認証されていません' }, { status: 401 });
+    }
+    const { supabase, user } = authResult;
 
     // リクエストから複数のファイルIDを取得
     const { file_ids } = await request.json();
@@ -312,7 +460,7 @@ export async function PUT(request: NextRequest) {
         const { error: batchSaveError } = await supabase
           .from('uploaded_files')
           .update({
-            ocr_extracted_data: structuredData,
+            ocr_extracted_data: structuredData as any,
             ocr_confidence_score: structuredData.confidence_score,
             ocr_processing_status: dbStatus,
             updated_at: new Date().toISOString(),
