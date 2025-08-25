@@ -192,8 +192,15 @@ export async function POST(request: NextRequest) {
 
     // OCR結果をuploaded_filesテーブルに保存
     const dbStatus = processingStatus === 'success' ? 'completed' : processingStatus;
+    
+    // structured_dataにfile_type情報を含める
+    const structuredDataWithFileType = {
+      ...structuredData,
+      file_type: finalFileType
+    };
+    
     const updateData: any = {
-      ocr_extracted_data: structuredData as any,
+      ocr_extracted_data: structuredDataWithFileType as any,
       ocr_confidence_score: structuredData.confidence_score,
       ocr_processing_status: dbStatus,
       updated_at: new Date().toISOString(),
@@ -242,7 +249,7 @@ export async function POST(request: NextRequest) {
       filename: fileData.filename,
       file_type: finalFileType as FileType,
       ocr_result: ocrResult,
-      structured_data: structuredData,
+      structured_data: structuredDataWithFileType,
       processing_status: processingStatus,
     };
 
@@ -425,11 +432,12 @@ export async function PUT(request: NextRequest) {
         const buffer = Buffer.from(await fileBuffer.arrayBuffer());
         const mimeType = fileData.mime_type || 'application/pdf';
 
-        // OCR処理
+        // OCR処理（ファイルタイプ別対応）
         const ocrResult = await extractTextFromFile(
           buffer,
           mimeType,
-          fileData.filename
+          fileData.filename,
+          fileData.file_type as FileType
         );
 
         // 構造化データ生成

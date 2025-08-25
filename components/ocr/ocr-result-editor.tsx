@@ -1,6 +1,13 @@
 "use client";
 
 import { useState } from 'react';
+// 統一型定義をインポート
+import {
+  type OCRResult,
+  type StructuredData,
+  type OCRProcessingResult,
+  type FileType
+} from '@/lib/types/ocr';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
@@ -25,33 +32,13 @@ import {
 
 
 
-interface OCRResult {
-  extractedText: string;
-  confidence: number;
-  processing_time: number;
-  error?: string;
-}
-
-interface StructuredData {
-  grade?: string;
-  container_numbers?: string[];
-  quantity?: number;
-  product_name?: string;
-  material?: string;
-  issue_date?: string;
-  confidence_score: number;
-  extraction_timestamp: string;
-  [key: string]: any;
-}
-
-interface OCRProcessingResult {
-  file_id: string;
-  filename: string;
-  file_type: 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report';
-  ocr_result: OCRResult;
-  structured_data: StructuredData;
-  processing_status: 'success' | 'partial' | 'failed';
-  storage_path?: string;
+// 統一型定義をインポート
+import {
+  type OCRResult,
+  type StructuredData,
+  type OCRProcessingResult,
+  type FileType
+} from '@/lib/types/ocr';
 }
 
 interface OCRResultEditorProps {
@@ -330,8 +317,118 @@ export function OCRResultEditor({
                   )}
                 </div>
 
+                {/* ファイルタイプ別フィールド編集 */}
+                {result.file_type === 'inspection_report' && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {['product_grade', 'container_serial_no_text', 'declared_quantity', 'dimension_drawing_no', 'assembly_drawing_no', 'ndt_inspection_result', 'appearance_inspection_result', 'color_tone_inspection_result'].map((field) => {
+                      const label = {
+                        product_grade: '製品グレード',
+                        container_serial_no_text: '容器番号',
+                        declared_quantity: '申告数量',
+                        dimension_drawing_no: '寸法図面番号',
+                        assembly_drawing_no: '組立図面番号',
+                        ndt_inspection_result: '非破壊検査結果',
+                        appearance_inspection_result: '外観検査結果',
+                        color_tone_inspection_result: '色調検査結果',
+                      }[field];
+
+                      const currentValue = editingResults[result.file_id] 
+                        ? editedStructuredData[result.file_id]?.[field] || ''
+                        : result.structured_data[field] || '';
+
+                      return (
+                        <div key={field} className="space-y-1">
+                          <label className="text-sm font-medium">{label}</label>
+                          {editingResults[result.file_id] ? (
+                            <Textarea
+                              value={currentValue}
+                              onChange={(e) => updateStructuredField(result.file_id, field, e.target.value)}
+                              className="min-h-[40px] text-sm"
+                              placeholder={`${label}を入力...`}
+                            />
+                          ) : (
+                            <div className="p-2 bg-gray-50 rounded border min-h-[40px] text-sm">
+                              {currentValue || '未抽出'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                
+                {result.file_type === 'mill_sheet_list' && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {['container_no', 'shell_no', 'shell_flange_a_no', 'shell_flange_b_no', 'cover_ring_no'].map((field) => {
+                      const label = {
+                        container_no: '容器No.',
+                        shell_no: 'SHELL No.',
+                        shell_flange_a_no: 'SHELL FRANGE-A No.',
+                        shell_flange_b_no: 'SHELL FRANGE-B No.',
+                        cover_ring_no: 'COVER RING No.',
+                      }[field];
+
+                      const currentValue = editingResults[result.file_id] 
+                        ? editedStructuredData[result.file_id]?.[field] || ''
+                        : result.structured_data[field] || '';
+
+                      return (
+                        <div key={field} className="space-y-1">
+                          <label className="text-sm font-medium">{label}</label>
+                          {editingResults[result.file_id] ? (
+                            <Textarea
+                              value={currentValue}
+                              onChange={(e) => updateStructuredField(result.file_id, field, e.target.value)}
+                              className="min-h-[40px] text-sm"
+                              placeholder={`${label}を入力...`}
+                            />
+                          ) : (
+                            <div className="p-2 bg-gray-50 rounded border min-h-[40px] text-sm">
+                              {currentValue || '未抽出'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                
+                {result.file_type === 'material_inspection_report' && (
+                  <div className="grid grid-cols-2 gap-4">
+                    {['product_spec', 'part_name', 'manufacturing_no'].map((field) => {
+                      const label = {
+                        product_spec: 'Product規格',
+                        part_name: '部品名',
+                        manufacturing_no: '製造番号',
+                      }[field];
+
+                      const currentValue = editingResults[result.file_id] 
+                        ? editedStructuredData[result.file_id]?.[field] || ''
+                        : result.structured_data[field] || '';
+
+                      return (
+                        <div key={field} className="space-y-1">
+                          <label className="text-sm font-medium">{label}</label>
+                          {editingResults[result.file_id] ? (
+                            <Textarea
+                              value={currentValue}
+                              onChange={(e) => updateStructuredField(result.file_id, field, e.target.value)}
+                              className="min-h-[40px] text-sm"
+                              placeholder={`${label}を入力...`}
+                            />
+                          ) : (
+                            <div className="p-2 bg-gray-50 rounded border min-h-[40px] text-sm">
+                              {currentValue || '未抽出'}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+                
+                {/* フォールバック用旧フィールド */}
                 <div className="grid grid-cols-2 gap-4">
-                  {/* 主要フィールドの編集フォーム */}
                   {['grade', 'product_name', 'material', 'issue_date'].map((field) => {
                     const label = {
                       grade: 'グレード',
@@ -343,6 +440,8 @@ export function OCRResultEditor({
                     const currentValue = editingResults[result.file_id] 
                       ? editedStructuredData[result.file_id]?.[field] || ''
                       : result.structured_data[field] || '';
+
+                    if (!currentValue) return null; // フォールバックフィールドは値がある場合のみ表示
 
                     return (
                       <div key={field} className="space-y-1">

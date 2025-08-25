@@ -19,11 +19,16 @@ import {
   MapPin
 } from 'lucide-react';
 
-interface OCRResult {
-  extractedText: string;
-  confidence: number;
-  processing_time: number;
-  error?: string;
+// 統一型定義をインポート
+import {
+  type OCRResult,
+  type StructuredData,
+  type OCRProcessingResult,
+  type FileType
+} from '@/lib/types/ocr';
+
+// インタラクティブビューワー固有の拡張型
+interface ExtendedOCRResult extends OCRResult {
   // 座標情報を追加（実際のOCRでは位置情報も取得可能）
   textBlocks?: Array<{
     text: string;
@@ -32,31 +37,18 @@ interface OCRResult {
   }>;
 }
 
-interface StructuredData {
-  grade?: string;
-  container_numbers?: string[];
-  quantity?: number;
-  product_name?: string;
-  material?: string;
-  issue_date?: string;
-  confidence_score: number;
-  extraction_timestamp: string;
+interface ExtendedStructuredData extends StructuredData {
   // 各フィールドの位置情報を追加
   fieldPositions?: Record<string, { x: number; y: number; width: number; height: number }>;
 }
 
-interface OCRProcessingResult {
-  file_id: string;
-  filename: string;
-  file_type: 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report';
-  ocr_result: OCRResult;
-  structured_data: StructuredData;
-  processing_status: 'success' | 'partial' | 'failed';
-  storage_path?: string; // ファイルのパス
+interface ExtendedOCRProcessingResult extends Omit<OCRProcessingResult, 'ocr_result' | 'structured_data'> {
+  ocr_result: ExtendedOCRResult;
+  structured_data: ExtendedStructuredData;
 }
 
 interface InteractiveDocumentViewerProps {
-  result: OCRProcessingResult;
+  result: ExtendedOCRProcessingResult;
   isOpen: boolean;
   onClose: () => void;
 }
@@ -151,9 +143,241 @@ export function InteractiveDocumentViewer({
           <div className="space-y-3">
             <h3 className="font-semibold text-lg">抽出データ</h3>
             
-            {/* 基本情報 */}
+            {/* ファイルタイプ別フィールド表示 */}
+            {result.file_type === 'inspection_report' && (
+              <div className="space-y-2">
+                <h4 className="font-medium text-sm text-muted-foreground">検査成績表データ</h4>
+                
+                {data.product_grade && (
+                  <FieldButton
+                    label="製品グレード"
+                    value={data.product_grade}
+                    fieldName="product_grade"
+                    isHighlighted={highlightedField === 'product_grade'}
+                    onClick={() => handleFieldClick('product_grade', data.product_grade)}
+                  />
+                )}
+                
+                {data.container_serial_no_text && (
+                  <FieldButton
+                    label="容器番号"
+                    value={data.container_serial_no_text}
+                    fieldName="container_serial_no_text"
+                    isHighlighted={highlightedField === 'container_serial_no_text'}
+                    onClick={() => handleFieldClick('container_serial_no_text', data.container_serial_no_text)}
+                  />
+                )}
+                
+                {data.declared_quantity && (
+                  <FieldButton
+                    label="申告数量"
+                    value={data.declared_quantity.toString()}
+                    fieldName="declared_quantity"
+                    isHighlighted={highlightedField === 'declared_quantity'}
+                    onClick={() => handleFieldClick('declared_quantity', data.declared_quantity?.toString())}
+                  />
+                )}
+                
+                {data.dimension_drawing_no && (
+                  <FieldButton
+                    label="寸法図面番号"
+                    value={data.dimension_drawing_no}
+                    fieldName="dimension_drawing_no"
+                    isHighlighted={highlightedField === 'dimension_drawing_no'}
+                    onClick={() => handleFieldClick('dimension_drawing_no', data.dimension_drawing_no)}
+                  />
+                )}
+                
+                {data.assembly_drawing_no && (
+                  <FieldButton
+                    label="組立図面番号"
+                    value={data.assembly_drawing_no}
+                    fieldName="assembly_drawing_no"
+                    isHighlighted={highlightedField === 'assembly_drawing_no'}
+                    onClick={() => handleFieldClick('assembly_drawing_no', data.assembly_drawing_no)}
+                  />
+                )}
+                
+                {data.ndt_inspection_result && (
+                  <FieldButton
+                    label="非破壊検査結果"
+                    value={data.ndt_inspection_result}
+                    fieldName="ndt_inspection_result"
+                    isHighlighted={highlightedField === 'ndt_inspection_result'}
+                    onClick={() => handleFieldClick('ndt_inspection_result', data.ndt_inspection_result)}
+                  />
+                )}
+                
+                {data.appearance_inspection_result && (
+                  <FieldButton
+                    label="外観検査結果"
+                    value={data.appearance_inspection_result}
+                    fieldName="appearance_inspection_result"
+                    isHighlighted={highlightedField === 'appearance_inspection_result'}
+                    onClick={() => handleFieldClick('appearance_inspection_result', data.appearance_inspection_result)}
+                  />
+                )}
+                
+                {data.color_tone_inspection_result && (
+                  <FieldButton
+                    label="色調検査結果"
+                    value={data.color_tone_inspection_result}
+                    fieldName="color_tone_inspection_result"
+                    isHighlighted={highlightedField === 'color_tone_inspection_result'}
+                    onClick={() => handleFieldClick('color_tone_inspection_result', data.color_tone_inspection_result)}
+                  />
+                )}
+              </div>
+            )}
+            
+            {result.file_type === 'mill_sheet_list' && (
+              <div className="space-y-2">
+                <h4 className="font-medium text-sm text-muted-foreground">ミルシート一覧データ</h4>
+                
+                {data.container_no && (
+                  <FieldButton
+                    label="容器No."
+                    value={data.container_no}
+                    fieldName="container_no"
+                    isHighlighted={highlightedField === 'container_no'}
+                    onClick={() => handleFieldClick('container_no', data.container_no)}
+                  />
+                )}
+                
+                {data.shell_no && (
+                  <FieldButton
+                    label="SHELL No."
+                    value={data.shell_no}
+                    fieldName="shell_no"
+                    isHighlighted={highlightedField === 'shell_no'}
+                    onClick={() => handleFieldClick('shell_no', data.shell_no)}
+                  />
+                )}
+                
+                {data.shell_flange_a_no && (
+                  <FieldButton
+                    label="SHELL FRANGE-A No."
+                    value={data.shell_flange_a_no}
+                    fieldName="shell_flange_a_no"
+                    isHighlighted={highlightedField === 'shell_flange_a_no'}
+                    onClick={() => handleFieldClick('shell_flange_a_no', data.shell_flange_a_no)}
+                  />
+                )}
+                
+                {data.shell_flange_b_no && (
+                  <FieldButton
+                    label="SHELL FRANGE-B No."
+                    value={data.shell_flange_b_no}
+                    fieldName="shell_flange_b_no"
+                    isHighlighted={highlightedField === 'shell_flange_b_no'}
+                    onClick={() => handleFieldClick('shell_flange_b_no', data.shell_flange_b_no)}
+                  />
+                )}
+                
+                {data.cover_ring_no && (
+                  <FieldButton
+                    label="COVER RING No."
+                    value={data.cover_ring_no}
+                    fieldName="cover_ring_no"
+                    isHighlighted={highlightedField === 'cover_ring_no'}
+                    onClick={() => handleFieldClick('cover_ring_no', data.cover_ring_no)}
+                  />
+                )}
+              </div>
+            )}
+            
+            {result.file_type === 'material_inspection_report' && (
+              <div className="space-y-2">
+                <h4 className="font-medium text-sm text-muted-foreground">材料検査成績表データ</h4>
+                
+                {data.product_spec && (
+                  <FieldButton
+                    label="Product規格"
+                    value={data.product_spec}
+                    fieldName="product_spec"
+                    isHighlighted={highlightedField === 'product_spec'}
+                    onClick={() => handleFieldClick('product_spec', data.product_spec)}
+                  />
+                )}
+                
+                {data.part_name && (
+                  <FieldButton
+                    label="部品名"
+                    value={data.part_name}
+                    fieldName="part_name"
+                    isHighlighted={highlightedField === 'part_name'}
+                    onClick={() => handleFieldClick('part_name', data.part_name)}
+                  />
+                )}
+                
+                {data.manufacturing_no && (
+                  <FieldButton
+                    label="製造番号"
+                    value={data.manufacturing_no}
+                    fieldName="manufacturing_no"
+                    isHighlighted={highlightedField === 'manufacturing_no'}
+                    onClick={() => handleFieldClick('manufacturing_no', data.manufacturing_no)}
+                  />
+                )}
+                
+                {/* 化学成分の表示 */}
+                {data.chemical_composition && (
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">化学成分:</div>
+                    {Object.entries(data.chemical_composition).map(([element, value]) => (
+                      value && (
+                        <FieldButton
+                          key={element}
+                          label={`${element}`}
+                          value={`${value}%`}
+                          fieldName={`chemical_${element}`}
+                          isHighlighted={highlightedField === `chemical_${element}`}
+                          onClick={() => handleFieldClick(`chemical_${element}`, `${value}%`)}
+                        />
+                      )
+                    ))}
+                  </div>
+                )}
+                
+                {/* 機械的性質の表示 */}
+                {data.mechanical_properties && (
+                  <div className="space-y-1">
+                    <div className="text-xs font-medium text-muted-foreground">機械的性質:</div>
+                    {data.mechanical_properties.tensile_strength && (
+                      <FieldButton
+                        label="引張強さ"
+                        value={`${data.mechanical_properties.tensile_strength} N/mm²`}
+                        fieldName="tensile_strength"
+                        isHighlighted={highlightedField === 'tensile_strength'}
+                        onClick={() => handleFieldClick('tensile_strength', `${data.mechanical_properties?.tensile_strength} N/mm²`)}
+                      />
+                    )}
+                    {data.mechanical_properties.yield_strength && (
+                      <FieldButton
+                        label="耐力"
+                        value={`${data.mechanical_properties.yield_strength} N/mm²`}
+                        fieldName="yield_strength"
+                        isHighlighted={highlightedField === 'yield_strength'}
+                        onClick={() => handleFieldClick('yield_strength', `${data.mechanical_properties?.yield_strength} N/mm²`)}
+                      />
+                    )}
+                    {data.mechanical_properties.elongation && (
+                      <FieldButton
+                        label="伸び"
+                        value={`${data.mechanical_properties.elongation}%`}
+                        fieldName="elongation"
+                        isHighlighted={highlightedField === 'elongation'}
+                        onClick={() => handleFieldClick('elongation', `${data.mechanical_properties?.elongation}%`)}
+                      />
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            
+            {/* フォールバックフィールド */}
             <div className="space-y-2">
-              <h4 className="font-medium text-sm text-muted-foreground">基本情報</h4>
+              <h4 className="font-medium text-sm text-muted-foreground">その他の情報</h4>
               
               {data.grade && (
                 <FieldButton
@@ -162,26 +386,6 @@ export function InteractiveDocumentViewer({
                   fieldName="grade"
                   isHighlighted={highlightedField === 'grade'}
                   onClick={() => handleFieldClick('grade', data.grade)}
-                />
-              )}
-              
-              {data.container_numbers && data.container_numbers.length > 0 && (
-                <FieldButton
-                  label="容器番号"
-                  value={data.container_numbers.join(', ')}
-                  fieldName="container_numbers"
-                  isHighlighted={highlightedField === 'container_numbers'}
-                  onClick={() => handleFieldClick('container_numbers', data.container_numbers?.join(', '))}
-                />
-              )}
-              
-              {data.quantity && (
-                <FieldButton
-                  label="数量"
-                  value={data.quantity.toString()}
-                  fieldName="quantity"
-                  isHighlighted={highlightedField === 'quantity'}
-                  onClick={() => handleFieldClick('quantity', data.quantity?.toString())}
                 />
               )}
               

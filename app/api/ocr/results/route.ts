@@ -27,21 +27,27 @@ export async function GET(request: NextRequest) {
     }
 
     // OCR結果を整形
-    const ocrResults = files?.map(file => ({
-      file_id: file.id,
-      filename: file.filename,
-      file_type: file.file_type,
-      ocr_result: {
-        extractedText: file.ocr_extracted_data?.extracted_text || '',
-        confidence: file.ocr_confidence_score || 0,
-        processing_time: 0,
-      },
-      structured_data: file.ocr_extracted_data || {},
-      processing_status: file.ocr_processing_status || 'unknown',
-      storage_path: file.storage_path,
-      created_at: file.created_at,
-      updated_at: file.updated_at,
-    })) || [];
+    const ocrResults = files?.map(file => {
+      const extractedData = file.ocr_extracted_data as any || {};
+      return {
+        file_id: file.id,
+        filename: file.filename,
+        file_type: file.file_type,
+        ocr_result: {
+          extractedText: extractedData.extracted_text || '',
+          confidence: file.ocr_confidence_score || 0,
+          processing_time: 0,
+        },
+        structured_data: {
+          ...extractedData,
+          file_type: file.file_type // ← structured_dataにもfile_typeを含める
+        },
+        processing_status: file.ocr_processing_status || 'unknown',
+        storage_path: file.storage_path,
+        created_at: file.created_at,
+        updated_at: file.updated_at,
+      };
+    }) || [];
 
     return NextResponse.json({
       results: ocrResults,
@@ -60,5 +66,6 @@ export async function GET(request: NextRequest) {
     );
   }
 }
+
 
 

@@ -23,6 +23,7 @@ import {
   Eye
 } from 'lucide-react';
 import { DimensionDetailModal } from './dimension-detail-modal';
+import { FileType, FILE_TYPE_LABELS } from '@/lib/types/ocr';
 
 interface OCRResultModalProps {
   isOpen: boolean;
@@ -37,61 +38,9 @@ interface OCRResultModalProps {
     structuredData: any;
     confidence: number;
     processingStatus: string;
+    file_type?: FileType;
   };
   onTransferData: (editedData: any) => void;
-}
-
-// 容器番号の範囲フォーマット関数
-function formatContainerRange(containerNumbers: string[]): string {
-  if (!containerNumbers || containerNumbers.length === 0) {
-    return '';
-  }
-  
-  // 数値として解釈できる容器番号のみをフィルタリング
-  const numericContainers = containerNumbers
-    .map(num => parseInt(num))
-    .filter(num => !isNaN(num))
-    .sort((a, b) => a - b);
-    
-  if (numericContainers.length === 0) {
-    return containerNumbers.join(', ');
-  }
-  
-  if (numericContainers.length === 1) {
-    return numericContainers[0].toString();
-  }
-  
-  const minNumber = numericContainers[0];
-  const maxNumber = numericContainers[numericContainers.length - 1];
-  
-  return `${minNumber}-${maxNumber}`;
-}
-
-// 容器番号から本数を計算する関数
-function calculateQuantityFromContainers(containerNumbers: string[]): number {
-  if (!containerNumbers || containerNumbers.length === 0) {
-    return 0;
-  }
-  
-  // 数値として解釈できる容器番号のみをフィルタリング
-  const numericContainers = containerNumbers
-    .map(num => parseInt(num))
-    .filter(num => !isNaN(num))
-    .sort((a, b) => a - b);
-    
-  if (numericContainers.length === 0) {
-    return containerNumbers.length;
-  }
-  
-  if (numericContainers.length === 1) {
-    return 1;
-  }
-  
-  const minNumber = numericContainers[0];
-  const maxNumber = numericContainers[numericContainers.length - 1];
-  
-  // 最大番号 - 最小番号 + 1
-  return maxNumber - minNumber + 1;
 }
 
 interface StructuredInspectionData {
@@ -99,17 +48,17 @@ interface StructuredInspectionData {
   id?: string;
   created_at?: string;
   
-  // 基本情報
+  // 基本情報（検査成績表）
   product_grade: string;
   file_name: string;
   container_serial_no_text: string;
   declared_quantity: number | null;
   
-  // 図面情報
+  // 図面情報（検査成績表）
   dimension_drawing_no: string;
   assembly_drawing_no: string;
   
-  // 寸法測定結果
+  // 寸法測定結果（検査成績表）
   measurements: Array<{
     container_no: string;
     A?: number;
@@ -124,10 +73,25 @@ interface StructuredInspectionData {
     J?: number;
   }>;
   
-  // 検査結果
+  // 検査結果（検査成績表）
   ndt_inspection_result: string;
   appearance_inspection_result: string;
   color_tone_inspection_result: string;
+  
+  // ミルシート一覧項目
+  container_no?: string;
+  shell_no?: string;
+  shell_flange_a_no?: string;
+  shell_flange_b_no?: string;
+  cover_ring_no?: string;
+  mill_sheet_data?: any[];
+  
+  // 材料検査成績表項目
+  work_number?: string;
+  material_specification?: string;
+  
+  // 検査日
+  inspection_date?: string;
 }
 
 export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferData }: OCRResultModalProps) {
@@ -145,7 +109,7 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
       const { supabase } = await import('@/lib/supabase/client');
       const { data } = await supabase.storage
         .from('documents')
-        .createSignedUrl(file.storage_path, 3600); // 1時間有効
+        .createSignedUrl(file.storage_path, 3600);
 
       if (data?.signedUrl) {
         setImageUrl(data.signedUrl);
@@ -153,6 +117,107 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     } catch (error) {
       console.error('画像URL取得エラー:', error);
     }
+  };
+
+  // 文字列から容器番号を抽出する関数
+  const extractContainerNumbersFromString = (text: string): string[] => {
+    console.log('=== 文字列から容器番号抽出 ===');
+    console.log('入力文字列:', text);
+    
+    const numbers: string[] = [];
+    
+    // 連続する6桁数字を抽出
+    const sixDigitPattern = /\d{6}/g;
+    let match;
+    while ((match = sixDigitPattern.exec(text)) !== null) {
+      const number = match[0];
+      const numValue = parseInt(number);
+      // 容器番号らしい範囲をフィルタリング
+      if (numValue >= 250000 && numValue <= 260000) {
+        numbers.push(number);
+        console.log('容器番号候補を発見:', number);
+      }
+    }
+    
+    console.log('抽出された容器番号:', numbers);
+    return numbers;
+  };
+
+  // 容器番号の範囲フォーマット関数（最小値～最大値）
+  const formatContainerRange = (containerNumbers: string[]): string => {
+    console.log('=== 容器番号範囲フォーマット ===');
+    console.log('入力配列:', containerNumbers);
+    
+    if (!containerNumbers || containerNumbers.length === 0) {
+      console.log('空配列のため空文字を返す');
+      return '';
+    }
+    
+    // 数値として解釈できる容器番号のみをフィルタリング
+    const numericContainers = containerNumbers
+      .map(num => parseInt(num))
+      .filter(num => !isNaN(num) && num > 0)
+      .sort((a, b) => a - b);
+      
+    console.log('数値変換後:', numericContainers);
+    
+    if (numericContainers.length === 0) {
+      const result = containerNumbers.join(', ');
+      console.log('数値変換失敗、文字列結合:', result);
+      return result;
+    }
+    
+    if (numericContainers.length === 1) {
+      const result = numericContainers[0].toString();
+      console.log('単一番号:', result);
+      return result;
+    }
+    
+    // 配列から最小値と最大値を取得
+    const minNumber = Math.min(...numericContainers);
+    const maxNumber = Math.max(...numericContainers);
+    const result = `${minNumber}～${maxNumber}`;
+    
+    console.log(`範囲フォーマット: 最小値=${minNumber}, 最大値=${maxNumber}, 結果=${result}`);
+    return result;
+  };
+
+  // 容器番号から本数を計算する関数（最小値～最大値ベース）
+  const calculateQuantityFromContainers = (containerNumbers: string[]): number => {
+    console.log('=== 本数計算関数 ===');
+    console.log('入力配列:', containerNumbers);
+    
+    if (!containerNumbers || containerNumbers.length === 0) {
+      console.log('空配列のため0を返す');
+      return 0;
+    }
+    
+    // 数値として解釈できる容器番号のみをフィルタリング
+    const numericContainers = containerNumbers
+      .map(num => parseInt(num))
+      .filter(num => !isNaN(num) && num > 0)
+      .sort((a, b) => a - b);
+      
+    console.log('数値変換後:', numericContainers);
+    
+    if (numericContainers.length === 0) {
+      const result = containerNumbers.length;
+      console.log('数値変換失敗、配列長を返す:', result);
+      return result;
+    }
+    
+    if (numericContainers.length === 1) {
+      console.log('単一番号のため1を返す');
+      return 1;
+    }
+    
+    // 最小値と最大値から本数を計算
+    const minNumber = Math.min(...numericContainers);
+    const maxNumber = Math.max(...numericContainers);
+    const result = maxNumber - minNumber + 1;
+    
+    console.log(`本数計算: 最大値(${maxNumber}) - 最小値(${minNumber}) + 1 = ${result}`);
+    return result;
   };
 
   // OCR結果を構造化データに変換
@@ -175,16 +240,73 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
       // 基本情報
       product_grade: safeRawData.grade || safeRawData.product_grade || '',
       file_name: file.filename,
-      container_serial_no_text: safeRawData.container_serial_no_text || 
-                               safeRawData.container_serial_no ||
-                               safeRawData.container_number ||
-                               (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0 ? 
-                                formatContainerRange(safeRawData.container_numbers) : 
-                                safeRawData.container_numbers) || '',
-      declared_quantity: safeRawData.declared_quantity || 
-                        safeRawData.quantity ? parseInt(safeRawData.quantity.toString()) : 
-                        (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0 ? 
-                         calculateQuantityFromContainers(safeRawData.container_numbers) : null),
+      container_serial_no_text: (() => {
+        console.log('=== 容器番号テキスト生成 ===');
+        console.log('safeRawData.container_serial_no_text:', safeRawData.container_serial_no_text);
+        console.log('safeRawData.container_serial_no:', safeRawData.container_serial_no);
+        console.log('safeRawData.container_number:', safeRawData.container_number);
+        console.log('safeRawData.container_numbers:', safeRawData.container_numbers);
+        
+        if (safeRawData.container_serial_no_text) {
+          console.log('container_serial_no_text使用:', safeRawData.container_serial_no_text);
+          return safeRawData.container_serial_no_text;
+        }
+        
+        if (safeRawData.container_serial_no) {
+          console.log('container_serial_no使用:', safeRawData.container_serial_no);
+          return safeRawData.container_serial_no;
+        }
+        
+        if (safeRawData.container_number) {
+          console.log('container_number使用:', safeRawData.container_number);
+          return safeRawData.container_number;
+        }
+        
+        if (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0) {
+          const formatted = formatContainerRange(safeRawData.container_numbers);
+          console.log('container_numbers配列から生成:', formatted);
+          return formatted;
+        }
+        
+        // フォールバック: 文字列から直接抽出を試行
+        if (safeRawData.container_serial_no_text && typeof safeRawData.container_serial_no_text === 'string') {
+          const extractedNumbers = extractContainerNumbersFromString(safeRawData.container_serial_no_text);
+          if (extractedNumbers.length > 0) {
+            const formatted = formatContainerRange(extractedNumbers);
+            console.log('文字列から直接抽出して生成:', formatted);
+            return formatted;
+          }
+        }
+        
+        console.log('容器番号テキスト生成失敗: 空文字');
+        return safeRawData.container_serial_no_text || '';
+      })(),
+      declared_quantity: (() => {
+        console.log('=== 本数計算ロジック ===');
+        console.log('safeRawData.declared_quantity:', safeRawData.declared_quantity);
+        console.log('safeRawData.quantity:', safeRawData.quantity);
+        console.log('safeRawData.container_numbers:', safeRawData.container_numbers);
+        
+        if (safeRawData.declared_quantity) {
+          console.log('declared_quantity使用:', safeRawData.declared_quantity);
+          return safeRawData.declared_quantity;
+        }
+        
+        if (safeRawData.quantity) {
+          const qty = parseInt(safeRawData.quantity.toString());
+          console.log('quantity使用:', qty);
+          return qty;
+        }
+        
+        if (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0) {
+          const calculatedQty = calculateQuantityFromContainers(safeRawData.container_numbers);
+          console.log('容器番号から計算:', calculatedQty);
+          return calculatedQty;
+        }
+        
+        console.log('本数計算失敗: null');
+        return null;
+      })(),
       
       // 図面情報
       dimension_drawing_no: safeRawData.dimension_drawing_no || safeRawData.drawing_no || '',
@@ -202,7 +324,24 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                                    safeRawData.appearance_result || '',
       color_tone_inspection_result: safeRawData.color_tone_inspection_result || 
                                    safeRawData.color_tone || 
-                                   safeRawData.color_tone_result || ''
+                                   safeRawData.color_tone_result || '',
+      
+      // ミルシート項目（配列データの最初の要素を使用、全データも保持）
+      container_no: safeRawData.container_no || '',
+      shell_no: safeRawData.shell_no || '',
+      shell_flange_a_no: safeRawData.shell_flange_a_no || '',
+      shell_flange_b_no: safeRawData.shell_flange_b_no || '',
+      cover_ring_no: safeRawData.cover_ring_no || '',
+      
+      // ミルシート配列データ（全データを保持）
+      mill_sheet_data: safeRawData.mill_sheet_data || null,
+      
+      // 材料検査項目
+      work_number: safeRawData.work_number || '',
+      material_specification: safeRawData.material_specification || '',
+      
+      // 検査日
+      inspection_date: safeRawData.inspection_date || safeRawData.test_date || safeRawData.date || '',
     };
   };
 
@@ -210,21 +349,8 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
   useEffect(() => {
     if (isOpen && ocrResult) {
       loadImageUrl();
-      
-      console.log('=== OCRResultModal デバッグ情報 ===');
-      console.log('ocrResult全体:', ocrResult);
-      console.log('ocrResult.structuredData:', ocrResult.structuredData);
-      console.log('ocrResult.structuredDataの型:', typeof ocrResult.structuredData);
-      console.log('ocrResult.structuredDataのキー:', Object.keys(ocrResult.structuredData || {}));
-      
       const structuredData = convertToStructuredData(ocrResult.structuredData || {});
       setEditedData(structuredData);
-      
-      console.log('変換後の構造化データ:', structuredData);
-      console.log('変換後のグレード:', structuredData.product_grade);
-      console.log('変換後の容器番号:', structuredData.container_serial_no_text);
-      console.log('変換後の本数:', structuredData.declared_quantity);
-      console.log('変換後の図面番号:', structuredData.dimension_drawing_no);
     }
   }, [isOpen, ocrResult, file]);
 
@@ -273,39 +399,34 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     }));
   };
 
-  // 検査結果の表記を改善（「無」→「正常」）
+  // 検査結果の判定ロジック（正常・異常で判定）
   const normalizeInspectionResult = (result: string): { text: string; status: 'normal' | 'abnormal' | 'unknown' } => {
     if (!result || typeof result !== 'string') {
-      return { text: '未確認', status: 'unknown' };
+      return { text: '正常', status: 'normal' };
     }
     
     const normalizedText = result.toLowerCase().trim();
     
-    // 「無」は正常として扱う
-    if (normalizedText.includes('無') && !normalizedText.includes('有')) {
+    // 「有無」ラベルは除外
+    if (normalizedText === '有無' || normalizedText === '有・無') {
       return { text: '正常', status: 'normal' };
     }
     
-    // 「有」は異常として扱う
-    if (normalizedText.includes('有')) {
+    // 異常を示すキーワード
+    if (['有', '異常', '不良', 'ng', '×', 'fail', 'bad', '欠陥'].some(keyword => normalizedText.includes(keyword))) {
       return { text: '異常', status: 'abnormal' };
     }
     
-    // 明示的な正常キーワード
-    if (['正常', '良好', 'ok', '○', 'pass', 'good'].some(keyword => normalizedText.includes(keyword))) {
+    // 正常を示すキーワード
+    if (['無', '正常', '良好', 'ok', '○', 'pass', 'good', 'なし', ''].some(keyword => normalizedText.includes(keyword))) {
       return { text: '正常', status: 'normal' };
     }
     
-    // 明示的な異常キーワード
-    if (['異常', '不良', 'ng', '×', 'fail', 'error'].some(keyword => normalizedText.includes(keyword))) {
-      return { text: '異常', status: 'abnormal' };
-    }
-    
-    // 判定できない場合は元のテキストを表示
-    return { text: result, status: 'unknown' };
+    // デフォルトは正常（全て無であれば無と判定）
+    return { text: '正常', status: 'normal' };
   };
 
-  // 検査結果バッジの表示
+  // 検査結果バッジの生成
   const getInspectionResultBadge = (result: string) => {
     const normalized = normalizeInspectionResult(result);
     
@@ -340,60 +461,68 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     try {
       setTransferring(true);
       
-      console.log('=== 照合・転記処理開始 ===');
-      console.log('編集済みデータ:', editedData);
-      
-      // 照合対象項目と転記対象項目を分離
-      const comparisonData = {
-        product_grade: editedData.product_grade, // ①グレード
-        dimension_drawing_no: editedData.dimension_drawing_no, // ②寸法測定箇所指定図
-        assembly_drawing_no: editedData.assembly_drawing_no, // ③組立・部品図番号
-        // ④容器寸法測定結果（measurements配列から判定）
+      // ファイルタイプ別のデータ抽出
+      const extractTransferData = () => {
+        const fileType = ocrResult.file_type || 'inspection_report';
+        
+        switch (fileType) {
+          case 'mill_sheet_list':
+            return {
+              container_no: editedData.container_no,
+              shell_no: editedData.shell_no,
+              shell_flange_a_no: editedData.shell_flange_a_no,
+              shell_flange_b_no: editedData.shell_flange_b_no,
+              cover_ring_no: editedData.cover_ring_no,
+              shell_manufacturing_no: editedData.shell_no,
+              file_type: 'mill_sheet_list'
+            };
+            
+          case 'material_inspection_report':
+            return {
+              work_number: editedData.work_number,
+              material_specification: editedData.material_specification,
+              file_type: 'material_inspection_report'
+            };
+            
+          default: // 'inspection_report'
+            return {
+              product_grade: editedData.product_grade,
+              dimension_drawing_no: editedData.dimension_drawing_no,
+              assembly_drawing_no: editedData.assembly_drawing_no,
+              container_serial_no_text: editedData.container_serial_no_text,
+              declared_quantity: editedData.declared_quantity,
         measurements: editedData.measurements,
-        // ⑤各種検査結果
         ndt_inspection_result: editedData.ndt_inspection_result,
         appearance_inspection_result: editedData.appearance_inspection_result,
         color_tone_inspection_result: editedData.color_tone_inspection_result,
+              inspection_date: editedData.inspection_date,
+              file_type: 'inspection_report'
+            };
+        }
       };
       
-      const transferData = {
-        container_serial_no: editedData.container_serial_no_text, // シリアルNo
-        quantity: editedData.declared_quantity, // 本数
-        // ミルシート製造番号・材質は別途OCR処理で取得
-      };
+      const finalTransferData = extractTransferData();
       
-      // 統合データ
-      const finalData = {
-        ...comparisonData,
-        ...transferData,
-        ocr_status: 'completed',
-        ocr_processed_at: new Date().toISOString()
-      };
-      
-      console.log('最終転記データ:', finalData);
-      
-      onTransferData(finalData);
-      onClose();
+      await onTransferData(finalTransferData);
       
       toast.success('データの照合・転記が完了しました');
-
-    } catch (error: any) {
-      console.error('照合・転記エラー:', error);
-      toast.error(`照合・転記エラー: ${error.message}`);
+      onClose();
+    } catch (error) {
+      console.error('転記エラー:', error);
+      toast.error('転記処理中にエラーが発生しました');
     } finally {
       setTransferring(false);
     }
   };
 
-  if (!editedData) return null;
+  if (!editedData) {
+    return null;
+  }
 
   return (
     <Dialog open={isOpen} onOpenChange={onClose}>
-      <DialogContent 
-        className="!w-[1500px] !max-w-[95vw] !h-[95vh] max-h-[95vh] p-0"
-        style={{ width: '1500px', maxWidth: '95vw', height: '95vh', maxHeight: '95vh' }}
-      >
-        <DialogHeader className="p-6 pb-4">
+      <DialogContent className="h-[95vh] flex flex-col" style={{ width: '1500px', maxWidth: '95vw' }}>
+        <DialogHeader>
           <div className="flex items-center justify-between">
             <div>
               <DialogTitle className="text-xl">OCR結果確認・編集</DialogTitle>
@@ -411,9 +540,6 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
               >
                 信頼度 {Math.round(ocrResult.confidence * 100)}%
               </Badge>
-              <Button variant="outline" size="sm" onClick={onClose}>
-                <X className="h-4 w-4" />
-              </Button>
             </div>
           </div>
         </DialogHeader>
@@ -449,7 +575,35 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
           {/* 右側: 構造化データ編集 */}
           <div className="w-1/2 p-4 overflow-y-auto">
             <div className="space-y-4">
-              {/* 基本情報 */}
+              {/* ファイル種別表示 */}
+              <Card>
+                <CardHeader>
+                  <CardTitle className="text-base flex items-center gap-2">
+                    <FileText className="h-4 w-4" />
+                    {ocrResult.file_type ? FILE_TYPE_LABELS[ocrResult.file_type] : '未設定'}
+                  </CardTitle>
+                </CardHeader>
+              </Card>
+
+              {/* ファイル種別が未設定の場合の警告 */}
+              {!ocrResult.file_type && (
+                <Card className="border-orange-500 bg-orange-50">
+                  <CardHeader>
+                    <CardTitle className="text-base text-orange-700 flex items-center gap-2">
+                      <AlertTriangle className="h-4 w-4" />
+                      ファイル種別が未設定です
+                    </CardTitle>
+                    <CardDescription className="text-orange-600">
+                      正しいOCR結果を表示するため、ファイルアップロード時にファイル種別を選択してください。
+                    </CardDescription>
+                  </CardHeader>
+                </Card>
+              )}
+
+              {/* 検査成績表の場合 */}
+              {(ocrResult.file_type === 'inspection_report') && (
+                <>
+                  {/* 基本情報 */}
               <Card>
                 <CardHeader>
                   <CardTitle className="text-base">基本情報</CardTitle>
@@ -466,12 +620,13 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                       />
                     </div>
                     <div>
-                      <Label htmlFor="file_name">ファイル名</Label>
+                          <Label htmlFor="declared_quantity">本数 (申告値)</Label>
                       <Input
-                        id="file_name"
-                        value={editedData.file_name}
-                        onChange={(e) => handleFieldChange('file_name', e.target.value)}
-                        disabled
+                            id="declared_quantity"
+                            type="number"
+                            value={editedData.declared_quantity || ''}
+                            onChange={(e) => handleFieldChange('declared_quantity', e.target.value ? parseInt(e.target.value) : null)}
+                            placeholder="例: 15"
                       />
                     </div>
                   </div>
@@ -487,13 +642,13 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                       />
                     </div>
                     <div>
-                      <Label htmlFor="declared_quantity">本数 (申告値)</Label>
+                          <Label htmlFor="inspection_date">検査日</Label>
                       <Input
-                        id="declared_quantity"
-                        type="number"
-                        value={editedData.declared_quantity || ''}
-                        onChange={(e) => handleFieldChange('declared_quantity', e.target.value ? parseInt(e.target.value) : null)}
-                        placeholder="例: 15"
+                            id="inspection_date"
+                            type="date"
+                            value={editedData.inspection_date || ''}
+                            onChange={(e) => handleFieldChange('inspection_date' as any, e.target.value)}
+                            placeholder="検査実施日"
                       />
                     </div>
                   </div>
@@ -513,6 +668,7 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                       value={editedData.dimension_drawing_no}
                       onChange={(e) => handleFieldChange('dimension_drawing_no', e.target.value)}
                       placeholder="例: LQZ-A06NC2010E-00 REV.C"
+                          className="font-mono text-sm"
                     />
                   </div>
                   <div>
@@ -522,12 +678,13 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                       value={editedData.assembly_drawing_no}
                       onChange={(e) => handleFieldChange('assembly_drawing_no', e.target.value)}
                       placeholder="例: LQZ-A06NC2010B-00 REV.G"
+                          className="font-mono text-sm"
                     />
                   </div>
                 </CardContent>
               </Card>
 
-              {/* 寸法測定結果（簡略表示） */}
+                  {/* 寸法測定結果（表示専用・編集不可） */}
               <Card>
                 <CardHeader>
                   <div className="flex items-center justify-between">
@@ -543,43 +700,24 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                         disabled={editedData.measurements.length === 0}
                       >
                         <Eye className="h-4 w-4 mr-1" />
-                        詳細確認
+                            詳細表示
                       </Button>
                     </div>
                   </div>
-                  <CardDescription>
-                    OCRで抽出された寸法データ（詳細確認ボタンで全データを表示）
-                  </CardDescription>
                 </CardHeader>
                 <CardContent>
                   {editedData.measurements.length > 0 ? (
-                    <div className="space-y-2">
-                      <div className="text-sm text-muted-foreground">
-                        容器番号範囲: {editedData.measurements[0]?.container_no} 
-                        {editedData.measurements.length > 1 && 
-                          ` ～ ${editedData.measurements[editedData.measurements.length - 1]?.container_no}`
-                        }
+                        <div className="text-center py-4 text-muted-foreground">
+                          <div className="text-sm">
+                            寸法測定データが抽出されました
                       </div>
-                      <div className="grid grid-cols-5 gap-2 text-xs">
-                        {['A', 'B', 'C', 'D', 'E'].map((dim) => {
-                          const hasData = editedData.measurements.some(m => 
-                            m[dim as keyof typeof m] !== null && m[dim as keyof typeof m] !== undefined
-                          );
-                          return (
-                            <div key={dim} className="text-center">
-                              <div className="font-medium">{dim}</div>
-                              <Badge variant={hasData ? "default" : "secondary"} className="text-xs">
-                                {hasData ? 'データあり' : '欠損'}
-                              </Badge>
-                            </div>
-                          );
-                        })}
+                          <div className="text-xs mt-1">
+                            詳細は「詳細表示」ボタンから確認できます
                       </div>
                     </div>
                   ) : (
-                    <div className="text-center p-4 text-muted-foreground">
-                      <Ruler className="h-8 w-8 mx-auto mb-2 opacity-50" />
-                      <p>寸法測定データが抽出されませんでした</p>
+                        <div className="text-center py-4 text-muted-foreground">
+                          寸法測定データが見つかりませんでした
                     </div>
                   )}
                 </CardContent>
@@ -596,39 +734,184 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
                       <Label htmlFor="ndt_inspection_result">非破壊検査結果</Label>
                       {getInspectionResultBadge(editedData.ndt_inspection_result)}
                     </div>
-                    <Input
+                        <Textarea
                       id="ndt_inspection_result"
                       value={editedData.ndt_inspection_result}
                       onChange={(e) => handleFieldChange('ndt_inspection_result', e.target.value)}
-                      placeholder="例: 異常（無・有）または 無"
+                          placeholder="例: 異常なし または 有"
                     />
                   </div>
+                      
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <Label htmlFor="appearance_inspection_result">外観検査結果</Label>
                       {getInspectionResultBadge(editedData.appearance_inspection_result)}
                     </div>
-                    <Input
+                        <Textarea
                       id="appearance_inspection_result"
                       value={editedData.appearance_inspection_result}
                       onChange={(e) => handleFieldChange('appearance_inspection_result', e.target.value)}
-                      placeholder="例: 異常（無・有）または 無"
+                          placeholder="例: 異常なし または 有"
                     />
                   </div>
+                      
                   <div>
                     <div className="flex items-center justify-between mb-2">
                       <Label htmlFor="color_tone_inspection_result">色調検査結果</Label>
                       {getInspectionResultBadge(editedData.color_tone_inspection_result)}
                     </div>
-                    <Input
+                        <Textarea
                       id="color_tone_inspection_result"
                       value={editedData.color_tone_inspection_result}
                       onChange={(e) => handleFieldChange('color_tone_inspection_result', e.target.value)}
-                      placeholder="例: 異常（無・有）または 無"
-                    />
-                  </div>
+                          placeholder="例: 異常なし または 有"
+                        />
+                      </div>
+                    </CardContent>
+                  </Card>
+                </>
+              )}
+
+              {/* ミルシート一覧の場合 */}
+              {ocrResult.file_type === 'mill_sheet_list' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">ミルシート情報</CardTitle>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    {/* グレード情報（照合項目） */}
+                    <div>
+                      <Label htmlFor="product_grade" className="text-sm font-medium">
+                        製品グレード <Badge variant="secondary" className="ml-2">照合項目</Badge>
+                      </Label>
+                      <Input
+                        id="product_grade"
+                        value={editedData.product_grade || ''}
+                        onChange={(e) => handleFieldChange('product_grade' as any, e.target.value)}
+                        placeholder="例: NM-810FC, A5052TD-H32, SUS304"
+                        className="bg-gray-50"
+                      />
+                    </div>
+                    
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <Label htmlFor="container_no">容器No.</Label>
+                        <Input
+                          id="container_no"
+                          value={editedData.container_no || ''}
+                          onChange={(e) => handleFieldChange('container_no' as any, e.target.value)}
+                          placeholder="例: 252296"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="shell_no">SHELL No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
+                        <Input
+                          id="shell_no"
+                          value={editedData.shell_no || ''}
+                          onChange={(e) => handleFieldChange('shell_no' as any, e.target.value)}
+                          placeholder="例: 680173"
+                        />
+                      </div>
+                    </div>
+                    
+                    <div className="grid grid-cols-2 gap-3">
+                      <div>
+                        <Label htmlFor="shell_flange_a_no">SHELL FRANGE-A No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
+                        <Input
+                          id="shell_flange_a_no"
+                          value={editedData.shell_flange_a_no || ''}
+                          onChange={(e) => handleFieldChange('shell_flange_a_no' as any, e.target.value)}
+                          placeholder="例: 063-19234"
+                        />
+                      </div>
+                      <div>
+                        <Label htmlFor="shell_flange_b_no">SHELL FRANGE-B No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
+                        <Input
+                          id="shell_flange_b_no"
+                          value={editedData.shell_flange_b_no || ''}
+                          onChange={(e) => handleFieldChange('shell_flange_b_no' as any, e.target.value)}
+                          placeholder="例: 063-19235"
+                        />
+                      </div>
+                    </div>
+                    
+                    <div>
+                      <Label htmlFor="cover_ring_no">COVER RING No. <Badge variant="outline" className="ml-1">転記項目</Badge></Label>
+                      <Input
+                        id="cover_ring_no"
+                        value={editedData.cover_ring_no || ''}
+                        onChange={(e) => handleFieldChange('cover_ring_no' as any, e.target.value)}
+                        placeholder="例: 063-19234"
+                      />
+                    </div>
+                    
+                    {/* ミルシート配列データの表示 */}
+                    {editedData.mill_sheet_data && editedData.mill_sheet_data.length > 0 && (
+                      <div className="mt-4">
+                        <Label>抽出されたミルシートデータ ({editedData.mill_sheet_data.length}件)</Label>
+                        <div className="max-h-40 overflow-y-auto border rounded p-2 bg-gray-50">
+                          {editedData.mill_sheet_data.map((item: any, index: number) => (
+                            <div key={index} className="text-xs mb-2 p-2 bg-white rounded border">
+                              <div className="grid grid-cols-2 gap-1">
+                                <span><strong>容器No:</strong> {item.container_no}</span>
+                                <span><strong>SHELL:</strong> {item.shell_no}</span>
+                                <span><strong>FRANGE-A:</strong> {item.shell_flange_a_no}</span>
+                                <span><strong>FRANGE-B:</strong> {item.shell_flange_b_no}</span>
+                                <span className="col-span-2"><strong>COVER RING:</strong> {item.cover_ring_no}</span>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+                  </CardContent>
+                </Card>
+              )}
+
+              {/* 材料検査成績表の場合 */}
+              {ocrResult.file_type === 'material_inspection_report' && (
+                <Card>
+                  <CardHeader>
+                    <CardTitle className="text-base">材料検査情報</CardTitle>
+                    <CardDescription className="text-sm text-muted-foreground">
+                      作業番号と規格の2項目のみを抽出し、照合処理で使用されます
+                    </CardDescription>
+                  </CardHeader>
+                  <CardContent className="space-y-3">
+                    <div>
+                      <Label htmlFor="work_number" className="text-sm font-medium">
+                        作業番号 <Badge variant="outline" className="ml-2">照合用</Badge>
+                      </Label>
+                      <Input
+                        id="work_number"
+                        value={editedData.work_number || ''}
+                        onChange={(e) => handleFieldChange('work_number' as any, e.target.value)}
+                        placeholder="例: 680173, LOT-001234, W-2024-001"
+                        className="bg-blue-50"
+                      />
+                      <p className="text-xs text-muted-foreground mt-1">
+                        検査記録表の製造番号との照合に使用
+                      </p>
+                    </div>
+                    
+                    <div>
+                      <Label htmlFor="material_specification" className="text-sm font-medium">
+                        材質規格 <Badge variant="outline" className="ml-2">照合用</Badge>
+                      </Label>
+                      <Input
+                        id="material_specification"
+                        value={editedData.material_specification || ''}
+                        onChange={(e) => handleFieldChange('material_specification' as any, e.target.value)}
+                        placeholder="例: SUS304, A5052TD-H32, NM-810FC"
+                        className="bg-blue-50"
+                      />
+                      <p className="text-xs text-muted-foreground mt-1">
+                        検査成績表の材質との照合に使用
+                      </p>
+                    </div>
                 </CardContent>
               </Card>
+              )}
             </div>
           </div>
         </div>
@@ -675,3 +958,4 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
     </Dialog>
   );
 }
+

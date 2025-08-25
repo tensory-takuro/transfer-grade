@@ -244,19 +244,32 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
         throw new Error('OCR処理の結果を解析できませんでした');
       }
       
+      // ファイル種別の確実な取得
+      const finalFileType = result.file_type || selectedFileType || file.file_type || 'unassigned';
+      
       console.log('OCR処理結果:', {
         status: result.processing_status,
         confidence: result.structured_data?.confidence_score || 0,
         hasText: !!result.ocr_result?.extractedText,
         textLength: result.ocr_result?.extractedText?.length || 0,
-        errorMessage: result.error_message
+        errorMessage: result.error_message,
+        fileType: finalFileType,
+        result_file_type: result.file_type,
+        selected_file_type: selectedFileType,
+        file_file_type: file.file_type
       });
 
-      setOcrResult(result);
+      // OCR結果にfile_typeを確実に設定
+      const resultWithFileType = {
+        ...result,
+        file_type: finalFileType
+      };
+
+      setOcrResult(resultWithFileType);
       setEditedData({ ...result.structured_data });
       
       // 結果を永続化（ファイルIDをキーとして保存）
-      setPersistentResults(prev => new Map(prev.set(file.id, result)));
+      setPersistentResults(prev => new Map(prev.set(file.id, resultWithFileType)));
 
       // ステータスに関係なく成功メッセージを表示（データが取得できていれば）
       if (result.ocr_result?.extractedText && result.ocr_result.extractedText.trim().length > 0) {

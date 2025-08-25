@@ -75,7 +75,7 @@ export function DimensionDetailModal({
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Ruler className="h-5 w-5" />
-            寸法測定データ詳細
+            寸法測定データ詳細（閲覧専用）
           </DialogTitle>
           <DialogDescription>
             {fileName && `ファイル: ${fileName}`}

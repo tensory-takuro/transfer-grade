@@ -51,14 +51,14 @@ export const DEFAULT_FIELD_CLASSIFICATION: FieldClassificationConfig = {
   ndt_result_abnormal: 'transfer',
   appearance_result_abnormal: 'transfer',
   color_tone_result_abnormal: 'transfer',
+  shell_manufacturing_no: 'transfer',
+  shell_flange_a_manufacturing_no: 'transfer',
+  shell_flange_b_manufacturing_no: 'transfer',
+  cover_ring_manufacturing_no: 'transfer',
   
   // 手動項目（手動入力）
   inspection_date: 'manual',
   inspector_name: 'manual',
-  shell_manufacturing_no: 'manual',
-  shell_flange_a_manufacturing_no: 'manual',
-  shell_flange_b_manufacturing_no: 'manual',
-  cover_ring_manufacturing_no: 'manual',
 };
 
 // 項目分類の表示名

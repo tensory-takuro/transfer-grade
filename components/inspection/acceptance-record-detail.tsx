@@ -10,6 +10,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { toast } from 'sonner';
+// 統一型定義をインポート
+import { FIELD_MAPPINGS, INSPECTION_RESULT_MAPPING, type FileType } from '@/lib/types/ocr';
 import { 
   ArrowLeft, 
   Save, 
@@ -147,38 +149,38 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
     setCachedOCRData(extractedData);
     console.log('OCRデータをローカルキャッシュに保存');
     
-    // データマッピングを明示的に行う
-    const fieldMappings = {
-      // 照合対象項目
-      'product_grade': 'product_grade',
-      'dimension_drawing_no': 'dimension_drawing_no', 
-      'assembly_drawing_no': 'assembly_drawing_no',
-      // 転記対象項目
-      'container_serial_no_text': 'container_serial_no',
-      'container_serial_no': 'container_serial_no',
-      'declared_quantity': 'quantity',
-      'quantity': 'quantity',
-      // 検査結果
-      'ndt_inspection_result': 'ndt_result_abnormal',
-      'appearance_inspection_result': 'appearance_result_abnormal',
-      'color_tone_inspection_result': 'color_tone_result_abnormal',
-      // 材質情報（もしOCRで取得できる場合）
-      'shell_material_spec': 'shell_material_spec',
-      'shell_flange_a_material_spec': 'shell_flange_a_material_spec',
-      'shell_flange_b_material_spec': 'shell_flange_b_material_spec',
-      'cover_ring_material_spec': 'cover_ring_material_spec'
-    };
+    // 統一されたフィールドマッピングを使用
+    const fileType = extractedData.file_type as FileType || 'inspection_report';
+    const fieldMappings = FIELD_MAPPINGS[fileType] || FIELD_MAPPINGS.inspection_report;
 
     let updatedFields: string[] = [];
     
     // マッピングに基づいてデータを転記
     Object.entries(fieldMappings).forEach(([sourceKey, targetKey]) => {
       if (extractedData[sourceKey] !== null && extractedData[sourceKey] !== undefined) {
-        // 検査結果の場合は真偽値に変換
         let value = extractedData[sourceKey];
-        if (targetKey.endsWith('_abnormal')) {
-          // 検査結果を異常フラグに変換（合格=false, 不合格=true）
-          value = value === '不合格' || value === 'NG' || value === false;
+        
+        // 特定フィールドの特別処理
+        if (sourceKey === 'container_numbers' && Array.isArray(value)) {
+          // 配列を文字列に変換
+          value = value.join(', ');
+        } else if (sourceKey === 'measurements' && Array.isArray(value)) {
+          // 寸法測定データは別途処理（後で実装）
+          console.log('寸法測定データを検出:', value.length, '件');
+          // ここではスキップし、後でperformInspectionJudgmentで処理
+          return;
+        } else if (targetKey.endsWith('_abnormal')) {
+          // 統一された検査結果変換ロジックを使用
+          if (typeof value === 'string') {
+            const normalizedValue = value.trim();
+            value = INSPECTION_RESULT_MAPPING[normalizedValue as keyof typeof INSPECTION_RESULT_MAPPING] ?? 
+                   (normalizedValue.includes('不良') || normalizedValue.includes('異常') || normalizedValue.includes('NG'));
+          } else if (typeof value === 'boolean') {
+            value = !value; // true=合格, false=不合格 なので反転
+          }
+        } else if (typeof value === 'number' && targetKey === 'quantity') {
+          // 数量は数値として保持
+          value = Math.max(0, Math.floor(value)); // 正の整数に制限
         }
         
         handleFieldChange(targetKey, value);
@@ -187,9 +189,50 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
         // 転記されたフィールドを記録
         setTransferredFields(prev => new Set([...prev, targetKey]));
         
-        console.log(`転記: ${sourceKey} -> ${targetKey} = ${value}`);
+        console.log(`転記: ${sourceKey} -> ${targetKey} = ${value} (type: ${typeof value})`);
       }
     });
+    
+    // 化学成分データの特別処理
+    if (extractedData.chemical_composition && typeof extractedData.chemical_composition === 'object') {
+      console.log('化学成分データを検出:', extractedData.chemical_composition);
+      // 化学成分はコメント欄に記録
+      const chemicalInfo = Object.entries(extractedData.chemical_composition)
+        .filter(([_, value]) => value !== null && value !== undefined)
+        .map(([element, value]) => `${element}: ${value}%`)
+        .join(', ');
+      
+      if (chemicalInfo) {
+        const currentComments = (record as any).comments || '';
+        const newComments = currentComments ? `${currentComments}\n化学成分: ${chemicalInfo}` : `化学成分: ${chemicalInfo}`;
+        handleFieldChange('comments', newComments);
+        updatedFields.push('comments (化学成分)');
+      }
+    }
+    
+    // 機械的性質データの特別処理
+    if (extractedData.mechanical_properties && typeof extractedData.mechanical_properties === 'object') {
+      console.log('機械的性質データを検出:', extractedData.mechanical_properties);
+      const mechanicalInfo = Object.entries(extractedData.mechanical_properties)
+        .filter(([_, value]) => value !== null && value !== undefined)
+        .map(([property, value]) => {
+          const label = {
+            tensile_strength: '引張強さ',
+            yield_strength: '耐力',
+            elongation: '伸び'
+          }[property] || property;
+          const unit = property === 'elongation' ? '%' : 'N/mm²';
+          return `${label}: ${value}${unit}`;
+        })
+        .join(', ');
+      
+      if (mechanicalInfo) {
+        const currentComments = (record as any).comments || '';
+        const newComments = currentComments ? `${currentComments}\n機械的性質: ${mechanicalInfo}` : `機械的性質: ${mechanicalInfo}`;
+        handleFieldChange('comments', newComments);
+        updatedFields.push('comments (機械的性質)');
+      }
+    }
     
     // OCRステータスを更新
     handleFieldChange('ocr_status', 'completed');

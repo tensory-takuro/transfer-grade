@@ -212,19 +212,8 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
         });
         setUploadedFiles(validFiles);
         
-        // OCR処理済みのファイルがある場合はOCRタブに移動
-        const hasCompletedOCR = validFiles.some(f => 
-          f.ocr_processing_status === 'completed' || 
-          f.ocr_processing_status === 'success'
-        );
-        
-        if (hasCompletedOCR) {
-          console.log('OCR処理済みファイルがあるためOCRタブに移動');
-          setActiveTab('ocr');
-        } else if (validFiles.length > 0) {
-          console.log('アップロード済みファイルがあるためOCRタブに移動');
-          setActiveTab('ocr');
-        }
+        // 自動タブ遷移は行わない（ユーザーが手動でタブを選択）
+        console.log('ファイル取得完了。タブ遷移は行いません。');
       } else {
         console.log('既存ファイルはありません');
       }
@@ -395,8 +384,7 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
         });
           return updated;
         });
-        setActiveTab('ocr');
-        toast.success(`${uploadResults.length}件のファイルをアップロードしました`);
+        toast.success(`${uploadResults.length}件のファイルをアップロードしました。OCRタブでOCR処理を実行してください。`);
       }
 
     } catch (error: any) {
@@ -504,12 +492,21 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
       const result = await response.json();
       console.log('OCR処理成功:', result);
       
+      // ファイル種別の確実な取得
+      const fileType = result.file_type || file.file_type || 'unassigned';
+      console.log('ファイル種別確認:', {
+        result_file_type: result.file_type,
+        file_file_type: file.file_type,
+        final_file_type: fileType
+      });
+      
       // OCRResultModal用の形式に変換
       const modalData = {
         extractedText: result.ocr_result?.extractedText || '',
         structuredData: result.structured_data || {}, // ← キー名を変換
         confidence: result.ocr_result?.confidence || 0,
-        processingStatus: result.processing_status || 'completed'
+        processingStatus: result.processing_status || 'completed',
+        file_type: fileType // ← ファイル種別を確実に設定
       };
       
       console.log('モーダル用に変換したデータ:', modalData);
@@ -526,8 +523,9 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
           f.id === file.id 
             ? { 
                 ...f, 
-                ocr_processing_status: result.processingStatus || 'completed', 
-                ocr_extracted_data: result.structuredData,
+                file_type: fileType, // ← ファイル種別も更新
+                ocr_processing_status: result.processing_status || 'completed', 
+                ocr_extracted_data: result.structured_data,
                 ocr_confidence_score: result.confidence
               }
             : f
@@ -820,7 +818,8 @@ export function OCRTransferPanel({ recordId, onDataTransfer }: OCRTransferPanelP
                                 extractedText: file.ocr_extracted_data?.extracted_text || file.ocr_extracted_data?.raw_extracted_text || '',
                                 structuredData: file.ocr_extracted_data || {},
                                 confidence: file.ocr_confidence_score || 0,
-                                processingStatus: file.ocr_processing_status || 'completed'
+                                processingStatus: file.ocr_processing_status || 'completed',
+                                file_type: file.file_type || 'unassigned' // ← ファイル種別を追加
                               };
                               
                               console.log('モーダルに渡すOCRデータ:', ocrData);

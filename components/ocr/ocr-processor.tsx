@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
+import { useOCRResults } from '@/hooks/use-ocr-results';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Progress } from '@/components/ui/progress';
@@ -48,6 +49,7 @@ interface OCRProcessorProps {
 export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcessorProps) {
   const [processing, setProcessing] = useState(false);
   const [results, setResults] = useState<OCRProcessingResult[]>([]);
+  const { results: persistedResults, fetchResults, addResult } = useOCRResults();
   const [currentProgress, setCurrentProgress] = useState(0);
   const [currentFile, setCurrentFile] = useState<string>('');
   const [showEditMode, setShowEditMode] = useState(false);
@@ -144,6 +146,7 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
         setCurrentProgress(100);
         
         if (result) {
+          addResult(result); // 永続化
           toast.success('OCR処理が完了しました');
         } else {
           toast.error('OCR処理に失敗しました');
@@ -163,6 +166,9 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
         const batchResults = await processBatch(fileIds);
         setResults(batchResults);
         setCurrentProgress(100);
+        
+        // 各結果を永続化
+        batchResults.forEach(result => addResult(result));
 
         const successCount = batchResults.filter(r => r.processing_status === 'success').length;
         const partialCount = batchResults.filter(r => r.processing_status === 'partial').length;
@@ -339,14 +345,29 @@ export function OCRProcessor({ uploadedFiles, onProcessingComplete }: OCRProcess
       )}
 
       {/* 処理結果表示 */}
-      {results.length > 0 && !showEditMode && (
-        <OCRResultsViewer
-          results={results}
-          onResultUpdate={(fileId, updatedData) => {
-            // 結果の更新処理（将来の拡張用）
-            console.log('Result updated:', fileId, updatedData);
-          }}
-        />
+      {(results.length > 0 || persistedResults.length > 0) && !showEditMode && (
+        <div className="space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="text-lg font-semibold">
+              {results.length > 0 ? 'OCR処理結果' : '保存済みOCR結果'}
+            </h3>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={fetchResults}
+            >
+              <RefreshCw className="h-4 w-4 mr-1" />
+              更新
+            </Button>
+          </div>
+          <OCRResultsViewer
+            results={results.length > 0 ? results : persistedResults}
+            onResultUpdate={(fileId, updatedData) => {
+              // 結果の更新処理（将来の拡張用）
+              console.log('Result updated:', fileId, updatedData);
+            }}
+          />
+        </div>
       )}
     </div>
   );

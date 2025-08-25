@@ -23,70 +23,21 @@ import {
   Zap
 } from 'lucide-react';
 
-interface OCRResult {
-  extractedText: string;
-  confidence: number;
-  processing_time: number;
-  error?: string;
-}
-
-interface StructuredData {
-  // 検査成績表項目
-  grade?: string;
-  container_numbers?: string[];
-  quantity?: number;
-  dimension_drawing_no?: string;
-  assembly_part_drawing_no?: string;
-  specifications?: Array<{
-    item: string;
-    specification: string;
-    method: string;
-    frequency: string;
-    measured_value: string;
-    tolerance: string;
-  }>;
-  nondestructive_inspection?: string;
-  appearance?: string;
-  color_tone?: string;
-  product_name?: string;
-  material?: string;
-  issue_date?: string;
-  
-  // ミルシート一覧項目
-  mill_sheet_grade?: string;
-  mill_sheet_containers?: Array<{
-    certificate_no: string;
-    part_type: string;
-  }>;
-  
-  // 材料検査成績表項目
-  material_grade?: string;
-  
-  confidence_score: number;
-  extraction_timestamp: string;
-}
-
-interface OCRProcessingResult {
-  file_id: string;
-  filename: string;
-  file_type: 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report';
-  ocr_result: OCRResult;
-  structured_data: StructuredData;
-  processing_status: 'success' | 'partial' | 'failed';
-  error_message?: string;
-  storage_path?: string; // ファイルのストレージパス
-}
+// 統一型定義をインポート
+import {
+  type OCRResult,
+  type StructuredData,
+  type OCRProcessingResult,
+  type FileType,
+  FILE_TYPE_LABELS
+} from '@/lib/types/ocr';
 
 interface OCRResultsViewerProps {
   results: OCRProcessingResult[];
   onResultUpdate?: (fileId: string, updatedData: StructuredData) => void;
 }
 
-const FILE_TYPE_LABELS = {
-  inspection_report: '検査成績表',
-  mill_sheet_list: 'ミルシート一覧',
-  material_inspection_report: '材料検査成績表',
-};
+// FILE_TYPE_LABELSは統一型定義から継承
 
 export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerProps) {
   const [selectedResult, setSelectedResult] = useState<string | null>(null);
@@ -272,17 +223,75 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
                     {result.file_type === 'inspection_report' && (
                       <div className="space-y-2">
                         <StructuredDataField 
-                          label="グレード" 
-                          value={result.structured_data.grade} 
+                          label="製品グレード" 
+                          value={result.structured_data.product_grade} 
                         />
                         <StructuredDataField 
                           label="容器番号" 
-                          value={result.structured_data.container_numbers?.join(', ')} 
+                          value={(() => {
+                            // container_numbersがある場合は範囲表記を生成
+                            if (Array.isArray(result.structured_data.container_numbers) && result.structured_data.container_numbers.length > 0) {
+                              const numbers = result.structured_data.container_numbers
+                                .map(n => parseInt(n))
+                                .filter(n => !isNaN(n))
+                                .sort((a, b) => a - b);
+                              if (numbers.length > 1) {
+                                return `${Math.min(...numbers)}～${Math.max(...numbers)}`;
+                              } else if (numbers.length === 1) {
+                                return numbers[0].toString();
+                              }
+                            }
+                            return result.structured_data.container_serial_no_text || '';
+                          })()} 
                         />
                         <StructuredDataField 
-                          label="数量" 
-                          value={result.structured_data.quantity?.toString()} 
+                          label="申告数量" 
+                          value={result.structured_data.declared_quantity?.toString()} 
                         />
+                        <StructuredDataField 
+                          label="寸法図面番号" 
+                          value={result.structured_data.dimension_drawing_no} 
+                        />
+                        <StructuredDataField 
+                          label="組立図面番号" 
+                          value={result.structured_data.assembly_drawing_no} 
+                        />
+                        <StructuredDataField 
+                          label="非破壊検査結果" 
+                          value={result.structured_data.ndt_inspection_result} 
+                        />
+                        <StructuredDataField 
+                          label="外観検査結果" 
+                          value={result.structured_data.appearance_inspection_result} 
+                        />
+                        <StructuredDataField 
+                          label="色調検査結果" 
+                          value={result.structured_data.color_tone_inspection_result} 
+                        />
+                        
+                        {/* 寸法測定データの表示 */}
+                        {result.structured_data.measurements && result.structured_data.measurements.length > 0 && (
+                          <div className="mt-3">
+                            <div className="text-xs font-medium mb-2">寸法測定データ:</div>
+                            <div className="space-y-1 max-h-32 overflow-y-auto">
+                              {result.structured_data.measurements.map((measurement, idx) => (
+                                <div key={idx} className="text-xs p-2 bg-gray-50 rounded">
+                                  <div className="font-medium">容器番号: {measurement.container_no}</div>
+                                  <div className="grid grid-cols-5 gap-1 mt-1 text-xs">
+                                    {['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'].map(dim => {
+                                      const value = measurement[dim as keyof typeof measurement];
+                                      return value && (
+                                        <span key={dim}>{dim}: {value}</span>
+                                      );
+                                    })}
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+                        
+                        {/* 旧フィールドもフォールバックとして表示 */}
                         <StructuredDataField 
                           label="製品名" 
                           value={result.structured_data.product_name} 
@@ -319,18 +328,45 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
                     {result.file_type === 'mill_sheet_list' && (
                       <div className="space-y-2">
                         <StructuredDataField 
-                          label="グレード" 
-                          value={result.structured_data.mill_sheet_grade} 
+                          label="製品グレード" 
+                          value={result.structured_data.product_grade} 
                         />
-                        {result.structured_data.mill_sheet_containers && result.structured_data.mill_sheet_containers.length > 0 && (
+                        <StructuredDataField 
+                          label="容器No." 
+                          value={result.structured_data.container_no} 
+                        />
+                        <StructuredDataField 
+                          label="SHELL No." 
+                          value={result.structured_data.shell_no} 
+                        />
+                        <StructuredDataField 
+                          label="SHELL FRANGE-A No." 
+                          value={result.structured_data.shell_flange_a_no} 
+                        />
+                        <StructuredDataField 
+                          label="SHELL FRANGE-B No." 
+                          value={result.structured_data.shell_flange_b_no} 
+                        />
+                        <StructuredDataField 
+                          label="COVER RING No." 
+                          value={result.structured_data.cover_ring_no} 
+                        />
+                        
+                        {/* ミルシート詳細データ配列 */}
+                        {result.structured_data.mill_sheet_data && Array.isArray(result.structured_data.mill_sheet_data) && result.structured_data.mill_sheet_data.length > 0 && (
                           <div className="space-y-1">
-                            <div className="text-xs font-medium">部品情報:</div>
-                            {result.structured_data.mill_sheet_containers.map((container, index) => (
-                              <div key={index} className="text-xs-dense bg-muted p-2 rounded">
-                                <div><strong>容器No:</strong> {container.certificate_no}</div>
-                                <div><strong>部品種別:</strong> {container.part_type}</div>
-                              </div>
-                            ))}
+                            <div className="text-xs font-medium">ミルシート詳細データ ({result.structured_data.mill_sheet_data.length}件):</div>
+                            <div className="max-h-40 overflow-y-auto space-y-1">
+                              {result.structured_data.mill_sheet_data.map((item, index) => (
+                                <div key={index} className="text-xs-dense bg-muted p-2 rounded">
+                                  <div><strong>容器No:</strong> {item.container_no}</div>
+                                  <div><strong>SHELL:</strong> {item.shell_no}</div>
+                                  <div><strong>FLANGE-A:</strong> {item.shell_flange_a_no}</div>
+                                  <div><strong>FLANGE-B:</strong> {item.shell_flange_b_no}</div>
+                                  <div><strong>COVER RING:</strong> {item.cover_ring_no}</div>
+                                </div>
+                              ))}
+                            </div>
                           </div>
                         )}
                       </div>
@@ -340,7 +376,82 @@ export function OCRResultsViewer({ results, onResultUpdate }: OCRResultsViewerPr
                     {result.file_type === 'material_inspection_report' && (
                       <div className="space-y-2">
                         <StructuredDataField 
-                          label="材質" 
+                          label="作業番号" 
+                          value={result.structured_data.work_number} 
+                        />
+                        <StructuredDataField 
+                          label="材質規格" 
+                          value={result.structured_data.material_specification} 
+                        />
+                        
+                        {/* 照合用途の説明 */}
+                        <div className="mt-2 p-2 bg-blue-50 rounded text-xs">
+                          <div className="font-medium text-blue-800">照合項目</div>
+                          <div className="text-blue-700">
+                            • 作業番号: 検査記録表の製造番号との照合用<br/>
+                            • 材質規格: 検査成績表の材質との照合用
+                          </div>
+                        </div>
+                        
+                        {/* 後方互換性: 旧フィールドがある場合は表示 */}
+                        {(result.structured_data.product_spec || result.structured_data.part_name || result.structured_data.manufacturing_no) && (
+                          <div className="mt-3 p-2 bg-gray-50 rounded">
+                            <div className="text-xs font-medium mb-1 text-gray-600">旧形式データ:</div>
+                            {result.structured_data.product_spec && (
+                              <StructuredDataField label="Product規格" value={result.structured_data.product_spec} />
+                            )}
+                            {result.structured_data.part_name && (
+                              <StructuredDataField label="部品名" value={result.structured_data.part_name} />
+                            )}
+                            {result.structured_data.manufacturing_no && (
+                              <StructuredDataField label="製造番号" value={result.structured_data.manufacturing_no} />
+                            )}
+                          </div>
+                        )}
+                        
+                        {/* 化学成分の表示 */}
+                        {result.structured_data.chemical_composition && (
+                          <div className="mt-3">
+                            <div className="text-xs font-medium mb-2">化学成分:</div>
+                            <div className="grid grid-cols-2 gap-1 text-xs">
+                              {Object.entries(result.structured_data.chemical_composition as Record<string, any>).map(([element, value]) => 
+                                value ? (
+                                  <div key={element} className="p-1 bg-blue-50 rounded">
+                                    <span className="font-medium">{element}:</span> {value}%
+                                  </div>
+                                ) : null
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        
+                        {/* 機械的性質の表示 */}
+                        {result.structured_data.mechanical_properties && (
+                          <div className="mt-3">
+                            <div className="text-xs font-medium mb-2">機械的性質:</div>
+                            <div className="space-y-1 text-xs">
+                              {result.structured_data.mechanical_properties.tensile_strength && (
+                                <div className="p-1 bg-green-50 rounded">
+                                  <span className="font-medium">引張強さ:</span> {result.structured_data.mechanical_properties.tensile_strength} N/mm²
+                                </div>
+                              )}
+                              {result.structured_data.mechanical_properties.yield_strength && (
+                                <div className="p-1 bg-green-50 rounded">
+                                  <span className="font-medium">耐力:</span> {result.structured_data.mechanical_properties.yield_strength} N/mm²
+                                </div>
+                              )}
+                              {result.structured_data.mechanical_properties.elongation && (
+                                <div className="p-1 bg-green-50 rounded">
+                                  <span className="font-medium">伸び:</span> {result.structured_data.mechanical_properties.elongation}%
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        )}
+                        
+                        {/* 旧フィールドもフォールバックとして表示 */}
+                        <StructuredDataField 
+                          label="材質グレード" 
                           value={result.structured_data.material_grade} 
                         />
                       </div>

@@ -2,12 +2,14 @@ import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
 
 interface MaterialMatchingRequest {
-  material_spec?: string;
-  material_grade?: string;
-  manufacturing_no?: string;
+  work_number?: string;              // 作業番号（材料検査成績表から）
+  material_specification?: string;   // 材質規格（材料検査成績表から）
+  inspection_record_id?: string;     // 検査記録ID
+  manufacturing_no?: string;         // 検査記録表の製造番号
+  material_grade?: string;           // 検査成績表の材質
 }
 
-// 材質照合API
+// 材質照合API（作業番号による照合ロジック）
 export async function POST(request: NextRequest) {
   try {
     const authResult = await getSupabaseFromRequest(request);
@@ -17,70 +19,71 @@ export async function POST(request: NextRequest) {
     const { supabase, user } = authResult;
 
     const body: MaterialMatchingRequest = await request.json();
-    const { material_spec, material_grade, manufacturing_no } = body;
+    const { 
+      work_number, 
+      material_specification, 
+      inspection_record_id,
+      manufacturing_no, 
+      material_grade 
+    } = body;
 
-    // 材質照合ロジック
-    let matchResult = false;
+    // 材質照合ロジック（作業番号による照合）
+    let workNumberMatch = false;
+    let materialSpecMatch = false;
     let matchDetails = '';
-    let standardMaterial = null;
+    let matchedRecord = null;
 
-    // 1. 受入規格標準書から該当する材質を検索
-    if (material_grade) {
-      const { data: standards, error: standardsError } = await supabase
-        .from('acceptance_standards')
+    // 1. 作業番号による照合：材料検査成績表の作業番号と検査記録表の製造番号の一致確認
+    if (work_number && manufacturing_no) {
+      workNumberMatch = work_number === manufacturing_no;
+      matchDetails += `作業番号照合: ${workNumberMatch ? '一致' : '不一致'} (材料:${work_number} vs 検査:${manufacturing_no})\n`;
+    }
+
+    // 2. 材質規格照合：材料検査成績表の規格と検査成績表の材質の一致確認
+    if (material_specification && material_grade) {
+      materialSpecMatch = material_specification === material_grade;
+      matchDetails += `材質規格照合: ${materialSpecMatch ? '一致' : '不一致'} (材料:${material_specification} vs 検査:${material_grade})\n`;
+    }
+
+    // 3. 検査記録の取得（参考情報として）
+    if (inspection_record_id) {
+      const { data: record, error: recordError } = await supabase
+        .from('acceptance_inspection_records')
         .select('*')
-        .or(`shell_standard_material.ilike.%${material_grade}%,shell_flange_standard_material.ilike.%${material_grade}%,cover_ring_standard_material.ilike.%${material_grade}%`)
-        .eq('is_active', true);
+        .eq('id', inspection_record_id)
+        .single();
 
-      if (standardsError) {
-        console.error('受入規格標準書検索エラー:', standardsError);
-      } else if (standards && standards.length > 0) {
-        standardMaterial = standards[0];
-        
-        // 材質グレードの照合
-        const shellMatch = standardMaterial.shell_standard_material?.includes(material_grade);
-        const flangeMatch = standardMaterial.shell_flange_standard_material?.includes(material_grade);
-        const coverMatch = standardMaterial.cover_ring_standard_material?.includes(material_grade);
-        
-        if (shellMatch || flangeMatch || coverMatch) {
-          matchResult = true;
-          matchDetails = `標準材質と一致しました（${shellMatch ? 'シェル' : flangeMatch ? 'フランジ' : 'カバーリング'}）`;
-        } else {
-          matchDetails = '標準材質との一致が見つかりませんでした';
-        }
+      if (!recordError && record) {
+        matchedRecord = record;
+      }
+    }
+
+    // 4. 総合判定
+    const overallMatch = workNumberMatch && materialSpecMatch;
+    
+    if (!work_number && !material_specification) {
+      matchDetails += '\n作業番号と材質規格の情報が不足しています';
+    } else if (!manufacturing_no && !material_grade) {
+      matchDetails += '\n検査記録の製造番号と材質の情報が不足しています';
+    } else {
+      matchDetails += `\n総合判定: ${overallMatch ? '照合成功' : '照合失敗'}`;
+      if (overallMatch) {
+        matchDetails += '\n材料検査成績表と検査記録表の情報が一致しています';
       } else {
-        matchDetails = '該当する受入規格標準書が見つかりませんでした';
+        matchDetails += '\n材料検査成績表と検査記録表の情報に不一致があります';
       }
     }
 
-    // 2. マスタデータから材質情報を検索
-    if (!matchResult && (material_spec || material_grade)) {
-      const searchTerm = material_spec || material_grade;
-      const { data: masterData, error: masterError } = await supabase
-        .from('master_data')
-        .select('*')
-        .eq('category', 'materials')
-        .or(`key.ilike.%${searchTerm}%,value.ilike.%${searchTerm}%`);
-
-      if (masterError) {
-        console.error('マスタデータ検索エラー:', masterError);
-      } else if (masterData && masterData.length > 0) {
-        matchResult = true;
-        matchDetails = `マスタデータに登録されている材質と一致しました（${masterData[0].key}）`;
-      } else if (!standardMaterial) {
-        matchDetails = 'マスタデータに該当する材質が見つかりませんでした';
-      }
-    }
-
-    // 3. 結果をデータベースに記録（材料検査成績表テーブルを更新）
-    if (manufacturing_no) {
+    // 5. 結果をデータベースに記録（材料検査成績表テーブルを更新）
+    if (work_number) {
       const { error: updateError } = await supabase
         .from('material_inspection_reports')
         .update({
-          product_spec: material_spec,
+          work_number: work_number,
+          material_specification: material_specification,
           updated_at: new Date().toISOString(),
         })
-        .eq('manufacturing_no', manufacturing_no);
+        .eq('work_number', work_number);
 
       if (updateError) {
         console.error('材料検査成績表更新エラー:', updateError);
@@ -92,25 +95,31 @@ export async function POST(request: NextRequest) {
       .from('audit_logs')
       .insert({
         user_id: user.id,
-        action: 'material_matching',
+        action: 'material_matching_by_work_number',
         table_name: 'material_inspection_reports',
         new_values: {
-          material_spec,
-          material_grade,
+          work_number,
+          material_specification,
           manufacturing_no,
-          match_result: matchResult,
+          material_grade,
+          work_number_match: workNumberMatch,
+          material_spec_match: materialSpecMatch,
+          overall_match: overallMatch,
           match_details: matchDetails,
         },
       });
 
     return NextResponse.json({
-      match_result: matchResult,
+      work_number_match: workNumberMatch,
+      material_spec_match: materialSpecMatch,
+      overall_match: overallMatch,
       details: matchDetails,
-      standard_material: standardMaterial,
-      searched_terms: {
-        material_spec,
-        material_grade,
+      matched_record: matchedRecord,
+      matching_data: {
+        work_number,
+        material_specification,
         manufacturing_no,
+        material_grade,
       },
       timestamp: new Date().toISOString(),
     });
