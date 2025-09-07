@@ -36,7 +36,7 @@ export async function GET() {
     
     console.log('シンプルPDFテスト成功:', pdfBuffer.length, 'bytes');
 
-    return new Response(pdfBuffer, {
+    return new Response(new Uint8Array(pdfBuffer), {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': 'attachment; filename="simple_test.pdf"',

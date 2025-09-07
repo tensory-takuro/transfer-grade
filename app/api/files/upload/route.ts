@@ -1,6 +1,13 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest, NextResponse } from 'next/server';
 import { Database } from '@/lib/types/supabase';
+import { 
+  UploadedFileInsert,
+  UploadedFileData,
+  FileUploadResult,
+  SimpleSupabaseClient,
+  SupabaseResponse
+} from '@/lib/types/ocr-data';
 
 // ファイル種別の定義
 const VALID_FILE_TYPES = ['inspection_report', 'mill_sheet_list', 'material_inspection_report', 'unassigned'] as const;
@@ -486,12 +493,13 @@ async function processSingleFile(
     console.log('Database insert successful:', dbData);
 
     // クライアント側が期待する形式でレスポンスを返す
-    const result = {
-      id: (dbData as any).id,
-      filename: (dbData as any).filename,
-      storage_path: (dbData as any).storage_path,
-      file_type: (dbData as any).file_type,
-      file_size: (dbData as any).file_size,
+    const uploadedFile = dbData as UploadedFileData;
+    const result: FileUploadResult = {
+      id: uploadedFile.id,
+      filename: uploadedFile.filename,
+      storage_path: uploadedFile.storage_path,
+      file_type: uploadedFile.file_type,
+      file_size: uploadedFile.file_size,
       success: true,
     };
 

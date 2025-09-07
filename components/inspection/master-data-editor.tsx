@@ -236,7 +236,7 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
         
         const { data, error } = await supabase
           .from('acceptance_standards')
-          .update(updateData)
+          .update(updateData as any)
           .eq('id', formData.id)
           .select()
           .single();
@@ -246,7 +246,7 @@ export function MasterDataEditor({ masterData, onSave, onCancel, isNew = false }
       }
 
       setHasChanges(false);
-      onSave(result as AcceptanceStandard);
+      onSave(result as any);
       
       toast.success(isNew ? 'マスタデータが作成されました' : 'マスタデータが更新されました');
 

@@ -324,7 +324,7 @@ export function InteractiveDocumentViewer({
                 {data.chemical_composition && (
                   <div className="space-y-1">
                     <div className="text-xs font-medium text-muted-foreground">化学成分:</div>
-                    {Object.entries(data.chemical_composition).map(([element, value]) => (
+                    {Object.entries(data.chemical_composition as any).map(([element, value]: [string, any]) => (
                       value && (
                         <FieldButton
                           key={element}

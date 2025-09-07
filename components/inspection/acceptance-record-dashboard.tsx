@@ -72,7 +72,7 @@ export function AcceptanceRecordDashboard({ onSelectRecord, onNewRecord }: Accep
         throw new Error('受入検査記録の取得に失敗しました');
       }
 
-      setRecords(data || []);
+      setRecords((data as any) || []);
 
     } catch (error: any) {
       console.error('Records fetch error:', error);

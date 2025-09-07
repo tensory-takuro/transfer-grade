@@ -56,13 +56,14 @@ const createSimplePDF = (data: any) => {
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     console.log('=== PDF生成API開始 ===');
-    console.log('レコードID:', params.id);
+    console.log('レコードID:', resolvedParams.id);
 
-    const recordId = params.id;
+    const recordId = resolvedParams.id;
 
     // 認証チェック（デバッグ用に一時的に無効化）
     const authHeader = request.headers.get('authorization');
@@ -173,24 +174,24 @@ export async function POST(
       // 部品情報（ミルシート関連）
       partsInfo: {
         shell: {
-          manufacturingNo: record.shell_manufacturing_no || '',
-          materialSpec: record.shell_material_spec || '',
-          consistency: record.shell_material_consistency
+          manufacturingNo: (record as any).shell_manufacturing_no || '',
+          materialSpec: (record as any).shell_material_spec || '',
+          consistency: (record as any).shell_material_consistency
         },
         shellFlangeA: {
-          manufacturingNo: record.shell_flange_a_manufacturing_no || '',
-          materialSpec: record.shell_flange_a_material_spec || '',
-          consistency: record.shell_flange_a_material_consistency
+          manufacturingNo: (record as any).shell_flange_a_manufacturing_no || '',
+          materialSpec: (record as any).shell_flange_a_material_spec || '',
+          consistency: (record as any).shell_flange_a_material_consistency
         },
         shellFlangeB: {
-          manufacturingNo: record.shell_flange_b_manufacturing_no || '',
-          materialSpec: record.shell_flange_b_material_spec || '',
-          consistency: record.shell_flange_b_material_consistency
+          manufacturingNo: (record as any).shell_flange_b_manufacturing_no || '',
+          materialSpec: (record as any).shell_flange_b_material_spec || '',
+          consistency: (record as any).shell_flange_b_material_consistency
         },
         coverRing: {
-          manufacturingNo: record.cover_ring_manufacturing_no || '',
-          materialSpec: record.cover_ring_material_spec || '',
-          consistency: record.cover_ring_material_consistency
+          manufacturingNo: (record as any).cover_ring_manufacturing_no || '',
+          materialSpec: (record as any).cover_ring_material_spec || '',
+          consistency: (record as any).cover_ring_material_consistency
         }
       },
       
@@ -199,17 +200,17 @@ export async function POST(
       
       // 承認情報
       approval: {
-        status: record.approval_status || 'pending',
-        approvedBy: record.approved_by || '',
-        approvedAt: record.approved_at || '',
-        rejectionReason: record.rejection_reason || ''
+        status: (record as any).approval_status || 'pending',
+        approvedBy: (record as any).approved_by || '',
+        approvedAt: (record as any).approved_at || '',
+        rejectionReason: (record as any).rejection_reason || ''
       },
       
       // 添付ファイル情報
       attachedFiles: {
-        inspectionReport: record.inspection_report?.filename || '',
-        millSheet: record.mill_sheet?.filename || '',
-        materialReport: record.material_report?.filename || ''
+        inspectionReport: (record as any).inspection_report?.filename || '',
+        millSheet: (record as any).mill_sheet?.filename || '',
+        materialReport: (record as any).material_report?.filename || ''
       }
     };
 
@@ -254,7 +255,7 @@ export async function POST(
     // 監査ログ記録（デバッグ用に一時的に無効化）
     console.log('監査ログ記録をスキップ（デバッグモード）:', { filename, status: aiJudgmentResult.status });
 
-    return new Response(pdfBuffer, {
+    return new Response(new Uint8Array(pdfBuffer), {
       headers: {
         'Content-Type': 'application/pdf',
         'Content-Disposition': `attachment; filename="${filename}"`,

@@ -3,17 +3,18 @@ import { supabase } from '@/lib/supabase/client';
 
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     console.log('=== デバッグ: レコード取得テスト ===');
-    console.log('レコードID:', params.id);
+    console.log('レコードID:', resolvedParams.id);
     
     // 基本的なレコード取得
     const { data: record, error: fetchError } = await supabase
       .from('acceptance_inspection_records')
       .select('*')
-      .eq('id', params.id)
+      .eq('id', resolvedParams.id)
       .single();
 
     console.log('基本レコード取得結果:', { 
@@ -46,7 +47,7 @@ export async function GET(
         mill_sheet:uploaded_files!mill_sheet_file_id(filename, storage_path),
         material_report:uploaded_files!material_report_file_id(filename, storage_path)
       `)
-      .eq('id', params.id)
+      .eq('id', resolvedParams.id)
       .single();
 
     console.log('関連ファイル付きレコード取得結果:', { 

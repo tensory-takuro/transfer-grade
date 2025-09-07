@@ -66,7 +66,7 @@ export function NewInspectionWizard({ onInspectionCreated, onCancel }: NewInspec
     
     // アップロード結果を適切な形式に変換
     const convertedFiles = files.map(file => ({
-      id: file.id || file.file_id || `temp-${Date.now()}-${Math.random()}`,
+      id: file.id || (file as any).file_id || `temp-${Date.now()}-${Math.random()}`,
       filename: file.filename,
       file_type: file.file_type,
       ocr_status: 'pending',

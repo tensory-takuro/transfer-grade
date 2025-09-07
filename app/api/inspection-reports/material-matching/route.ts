@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
+import { MaterialMatchingResult, MatchingStatus } from '@/lib/types/matching-status';
 
 interface MaterialMatchingRequest {
   work_number?: string;              // 作業番号（材料検査成績表から）
@@ -74,16 +75,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
-    // 5. 結果をデータベースに記録（材料検査成績表テーブルを更新）
+    // 5. 照合ステータスの決定
+    let matchingStatus: MatchingStatus;
+    if (overallMatch) {
+      matchingStatus = 'completed';
+    } else if (workNumberMatch || materialSpecMatch) {
+      matchingStatus = 'partial';
+    } else if (!work_number || !material_specification) {
+      matchingStatus = 'pending';
+    } else {
+      matchingStatus = 'failed';
+    }
+
+    // 6. 結果をデータベースに記録（材料検査成績表テーブルを更新）
     if (work_number) {
       const { error: updateError } = await supabase
         .from('material_inspection_reports')
         .update({
-          work_number: work_number,
-          material_specification: material_specification,
+          manufacturing_no: work_number,
+          product_spec: material_specification,
           updated_at: new Date().toISOString(),
-        })
-        .eq('work_number', work_number);
+        } as any)
+        .eq('manufacturing_no', work_number);
 
       if (updateError) {
         console.error('材料検査成績表更新エラー:', updateError);
@@ -109,11 +122,18 @@ export async function POST(request: NextRequest) {
         },
       });
 
-    return NextResponse.json({
+    const result: MaterialMatchingResult = {
       work_number_match: workNumberMatch,
       material_spec_match: materialSpecMatch,
       overall_match: overallMatch,
-      details: matchDetails,
+      match_details: matchDetails,
+      matching_status: matchingStatus,
+      matched_record_id: matchedRecord?.id,
+      timestamp: new Date().toISOString(),
+    };
+
+    return NextResponse.json({
+      ...result,
       matched_record: matchedRecord,
       matching_data: {
         work_number,
@@ -121,7 +141,6 @@ export async function POST(request: NextRequest) {
         manufacturing_no,
         material_grade,
       },
-      timestamp: new Date().toISOString(),
     });
 
   } catch (error) {

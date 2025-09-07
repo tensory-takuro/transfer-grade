@@ -1,18 +1,23 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { createClient } from '@supabase/supabase-js';
 import { 
   validateMultipleDimensionTolerances, 
   createToleranceValidationSummary,
   extractMeasurementsFromOCRData
 } from '@/lib/validation/dimension-tolerance-validator';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
+import { 
+  CreateInspectionRecordRequest,
+  InspectionRecordData,
+  UpdateInspectionRecordData
+} from '@/lib/types/inspection-records';
+import { 
+  TypedSupabaseClient,
+  FileExtractionData,
+  ExtractedFileData
+} from '@/lib/types/supabase-client';
 
-// 検査記録作成用のインターフェース
-interface CreateInspectionRecordRequest {
-  inspection_report_file_id?: string;
-  mill_sheet_file_id?: string;
-  material_report_file_id?: string;
-  auto_generate_from_files?: boolean; // ファイルから自動生成するかどうか
-}
+// CreateInspectionRecordRequestは@/lib/types/inspection-recordsからインポート済み
 
 // 検査記録の一覧取得
 export async function GET(request: NextRequest) {
@@ -181,14 +186,10 @@ export async function POST(request: NextRequest) {
 
 // アップロードされたファイルからデータを抽出
 async function extractDataFromUploadedFiles(
-  supabase: any,
-  fileIds: {
-    inspection_report_id?: string;
-    mill_sheet_id?: string;
-    material_report_id?: string;
-  }
-): Promise<Record<string, any>> {
-  const extractedData: Record<string, any> = {};
+  supabase: TypedSupabaseClient,
+  fileIds: FileExtractionData
+): Promise<ExtractedFileData> {
+  const extractedData: ExtractedFileData = {};
 
   try {
     // 検査成績表からのデータ抽出
@@ -237,9 +238,9 @@ async function extractDataFromUploadedFiles(
         if (structuredData?.container_numbers && Array.isArray(structuredData.container_numbers) && structuredData.container_numbers.length > 0) {
           // 配列の場合は最小値～最大値の範囲形式で結合
           const numericContainers = structuredData.container_numbers
-            .map(num => parseInt(num))
-            .filter(num => !isNaN(num) && num > 0)
-            .sort((a, b) => a - b);
+            .map((num: string) => parseInt(num))
+            .filter((num: number) => !isNaN(num) && num > 0)
+            .sort((a: number, b: number) => a - b);
             
           if (numericContainers.length === 1) {
             extractedData.container_serial_no = numericContainers[0].toString();
@@ -268,7 +269,7 @@ async function extractDataFromUploadedFiles(
           try {
             console.log('自動公差判定開始:', extractedData.product_grade);
             const toleranceValidationResult = await performToleranceValidation(
-              extractedData.product_grade,
+              String(extractedData.product_grade),
               structuredData.measurements
             );
             

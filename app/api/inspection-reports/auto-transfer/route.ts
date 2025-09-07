@@ -69,7 +69,7 @@ export async function POST(request: NextRequest) {
       
       // 同日の最大連番を取得
       const { data: existingRecords } = await supabase
-        .from('receipt_inspection_records')
+        .from('acceptance_inspection_records')
         .select('record_no')
         .like('record_no', `${datePrefix}-%`)
         .order('record_no', { ascending: false })
@@ -77,7 +77,7 @@ export async function POST(request: NextRequest) {
       
       let sequence = 1;
       if (existingRecords && existingRecords.length > 0) {
-        const lastRecordNo = existingRecords[0].record_no;
+        const lastRecordNo = (existingRecords[0] as any).record_no;
         const lastSequence = parseInt(lastRecordNo.split('-').pop() || '0');
         sequence = lastSequence + 1;
       }
@@ -86,7 +86,7 @@ export async function POST(request: NextRequest) {
 
       // 新規受入検査記録表を作成
       const { data: newRecord, error: createError } = await supabase
-        .from('receipt_inspection_records')
+        .from('acceptance_inspection_records')
         .insert({
           record_no: recordNo,
           receipt_date: new Date().toISOString().split('T')[0],
@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
       console.log('既存受入検査記録表を更新:', targetRecordId);
       
       const { error: updateError } = await supabase
-        .from('receipt_inspection_records')
+        .from('acceptance_inspection_records')
         .update({
           standard_grade: inspection_data.grade,
           inspected_grade: inspection_data.grade,

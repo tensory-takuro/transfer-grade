@@ -121,7 +121,7 @@ export async function POST(request: NextRequest) {
 
     console.log(`高速OCR処理開始: ${fileData.filename} (${fileData.file_type})`);
 
-    // キャッシュチェック: 既にOCR処理済みかチェック
+    try {
     if (fileData.ocr_extracted_data && fileData.ocr_processing_status === 'completed') {
       console.log('キャッシュされたOCR結果を使用:', fileData.filename);
       
@@ -142,12 +142,14 @@ export async function POST(request: NextRequest) {
     }
 
     // 高速処理: 1回のAPI呼び出しで構造化データを直接取得
+    console.log('構造化データ生成開始:', finalFileType);
     const structuredData = await extractStructuredDataDirectly(
       buffer,
       mimeType,
       fileData.filename,
       finalFileType as FileType
     );
+    console.log('構造化データ生成完了:', Object.keys(structuredData));
 
     // OCR結果オブジェクトを生成（高速処理用）
     const ocrResult: OCRResult = {
@@ -177,9 +179,22 @@ export async function POST(request: NextRequest) {
         processingStatus = 'failed';
       }
     } else if (finalFileType === 'material_inspection_report') {
-      if (structuredData.product_spec && structuredData.manufacturing_no) {
+      // 材料検査成績表では寸法データは不要、作業番号と材質規格のみで判定
+      const hasWorkNumber = structuredData.work_number || structuredData.manufacturing_no;
+      const hasMaterialSpec = structuredData.material_specification || structuredData.product_spec;
+      
+      console.log('材料検査成績表判定:', {
+        work_number: structuredData.work_number,
+        manufacturing_no: structuredData.manufacturing_no,
+        material_specification: structuredData.material_specification,
+        product_spec: structuredData.product_spec,
+        hasWorkNumber,
+        hasMaterialSpec
+      });
+      
+      if (hasWorkNumber && hasMaterialSpec) {
         processingStatus = 'success';
-      } else if (structuredData.product_spec || structuredData.manufacturing_no) {
+      } else if (hasWorkNumber || hasMaterialSpec) {
         processingStatus = 'partial';
       } else {
         processingStatus = 'failed';
@@ -242,7 +257,9 @@ export async function POST(request: NextRequest) {
     console.log(`OCR結果をデータベースに保存完了: ${fileData.filename}`);
 
     // 各文書種別に応じて専用テーブルにも保存
+    console.log('専用テーブル保存開始:', finalFileType);
     await saveToSpecificTable(supabase, fileData.id, finalFileType, structuredData);
+    console.log('専用テーブル保存完了:', finalFileType);
 
     const result: OCRProcessingResult = {
       file_id: fileData.id,
@@ -256,6 +273,11 @@ export async function POST(request: NextRequest) {
     console.log(`OCR処理完了: ${fileData.filename} - ${processingStatus}`);
 
     return NextResponse.json(result, { status: 200 });
+
+    } catch (ocrError) {
+      console.error('OCR処理中のエラー:', ocrError);
+      throw ocrError;
+    }
 
   } catch (error) {
     console.error('OCR処理中のエラー:', error);
@@ -344,9 +366,9 @@ async function saveToSpecificTable(
       case 'material_inspection_report':
         const materialData = {
           source_file_id: fileId,
-          product_spec: structuredData.product_spec || null,
+          product_spec: structuredData.material_specification || structuredData.product_spec || null,
           part_name: structuredData.part_name || null,
-          manufacturing_no: structuredData.manufacturing_no || null,
+          manufacturing_no: structuredData.work_number || structuredData.manufacturing_no || null,
           chemical_composition: structuredData.chemical_composition ? JSON.parse(JSON.stringify(structuredData.chemical_composition)) : null,
           mechanical_properties: structuredData.mechanical_properties ? JSON.parse(JSON.stringify(structuredData.mechanical_properties)) : null,
           ocr_confidence_score: structuredData.confidence_score || 0,
@@ -354,12 +376,15 @@ async function saveToSpecificTable(
           raw_ocr_text: structuredData.extracted_text || null,
         };
         
+        console.log('材料検査成績表保存データ:', materialData);
         const { error: materialError } = await supabase
           .from('material_inspection_reports')
           .insert(materialData);
           
         if (materialError) {
           console.error('材料検査成績表テーブル保存エラー:', materialError);
+          console.error('保存しようとしたデータ:', materialData);
+          throw new Error(`材料検査成績表保存失敗: ${materialError.message}`);
         } else {
           console.log('材料検査成績表テーブルに保存完了');
         }

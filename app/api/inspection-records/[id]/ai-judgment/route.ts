@@ -107,12 +107,13 @@ function performAIJudgment(record: any): AIJudgmentResult {
 
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    console.log('AI判定API開始:', params.id);
+    const resolvedParams = await params;
+    console.log('AI判定API開始:', resolvedParams.id);
     
-    const recordId = params.id;
+    const recordId = resolvedParams.id;
 
     // 認証とSupabaseクライアント取得
     const { supabase, user, error: authError } = await getSupabaseFromRequest(request);
@@ -158,7 +159,7 @@ export async function POST(
 
     // AI判定結果をデータベースに保存
     const updateData = {
-      ai_judgment_result: judgmentResult,
+      ai_judgment_result: judgmentResult as any,
       ai_judgment_timestamp: judgmentResult.timestamp,
       overall_pass_fail: judgmentResult.status === 'pass' ? true : 
                         judgmentResult.status === 'fail' ? false : null,
@@ -229,10 +230,11 @@ export async function POST(
 // 判定結果取得
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const recordId = params.id;
+    const resolvedParams = await params;
+    const recordId = resolvedParams.id;
     
     // 認証とSupabaseクライアント取得
     const { supabase, error: authError } = await getSupabaseFromRequest(request);

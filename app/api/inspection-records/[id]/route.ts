@@ -5,10 +5,11 @@ import { recordAuditLog } from '@/lib/audit-logger';
 // 検査記録の詳細取得
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    console.log('GET /api/inspection-records/[id] - Request received for ID:', params.id);
+    const resolvedParams = await params;
+    console.log('GET /api/inspection-records/[id] - Request received for ID:', resolvedParams.id);
     
     const { supabase, user, error: authError } = await getSupabaseFromRequest(request);
     if (authError || !user || !supabase) {
@@ -17,7 +18,7 @@ export async function GET(
     }
 
     console.log('Authentication successful for user:', user.id);
-    const recordId = params.id;
+    const recordId = resolvedParams.id;
 
     // 検査記録の詳細取得（新テーブル構造に対応）
     const { data, error } = await supabase
@@ -84,16 +85,17 @@ export async function GET(
 // 検査記録の更新
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const authResult = await getSupabaseFromRequest(request);
     if (!authResult.supabase || !authResult.user) {
       return NextResponse.json({ error: '認証されていません' }, { status: 401 });
     }
     const { supabase, user } = authResult;
 
-    const recordId = params.id;
+    const recordId = resolvedParams.id;
     const updateData = await request.json();
 
     // デバッグ: 受信したデータをログ出力
@@ -222,16 +224,17 @@ export async function PUT(
 // 検査記録の削除
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const resolvedParams = await params;
     const authResult = await getSupabaseFromRequest(request);
     if (!authResult.supabase || !authResult.user) {
       return NextResponse.json({ error: '認証されていません' }, { status: 401 });
     }
     const { supabase, user } = authResult;
 
-    const recordId = params.id;
+    const recordId = resolvedParams.id;
 
     // 削除前に記録を取得（監査ログ用）
     const { data: recordToDelete } = await supabase
@@ -276,7 +279,7 @@ export async function DELETE(
         table_name: 'acceptance_inspection_records',
         record_id: recordId,
         old_values: recordToDelete,
-        new_values: null,
+        new_values: undefined,
       });
     }
 

@@ -5,12 +5,17 @@ import { recordAuditLog } from '@/lib/audit-logger';
 // 検査記録の承認
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { supabase, user } = await getSupabaseFromRequest(request);
+    const resolvedParams = await params;
+    const authResult = await getSupabaseFromRequest(request);
+    if (!authResult.supabase || !authResult.user) {
+      return NextResponse.json({ error: '認証されていません' }, { status: 401 });
+    }
+    const { supabase, user } = authResult;
 
-    const recordId = params.id;
+    const recordId = resolvedParams.id;
     const { action, comments } = await request.json();
 
     // action: 'approve' | 'reject'
@@ -23,7 +28,7 @@ export async function POST(
 
     // 検査記録の存在確認
     const { data: currentRecord, error: fetchError } = await supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .select('*')
       .eq('id', recordId)
       .single();
@@ -53,7 +58,7 @@ export async function POST(
     };
 
     const { data: updatedRecord, error: updateError } = await supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .update(updateData)
       .eq('id', recordId)
       .select()

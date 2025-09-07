@@ -6,6 +6,7 @@ import {
   type StructuredData,
   type OCRProcessingResult
 } from '@/lib/types/ocr';
+import { OCRExtractedData } from '@/lib/types/ocr-data';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
@@ -110,7 +111,7 @@ export function OCRResultEditor({
             extracted_text: editedText,
             edited_at: new Date().toISOString(),
             edited_by: user.id,
-          }) as any,
+          } as OCRExtractedData),
           updated_at: new Date().toISOString(),
         })
         .eq('id', fileId);

@@ -53,7 +53,7 @@ export async function POST(request: NextRequest) {
     let receiptRecord = null;
     if (receipt_record_id) {
       const { data: recordData, error: recordError } = await supabase
-        .from('receipt_inspection_records')
+        .from('acceptance_inspection_records')
         .select('*')
         .eq('id', receipt_record_id)
         .single();
@@ -110,10 +110,10 @@ export async function POST(request: NextRequest) {
     const { error: saveError } = await supabase
       .from('uploaded_files')
       .update({
-        ocr_extracted_data: {
+        ocr_extracted_data: JSON.stringify({
           ...inspectionData,
           matching_result: matchingResult,
-        },
+        }) as any,
         ocr_confidence_score: inspectionData.overall_confidence,
         ocr_processing_status: inspectionData.overall_confidence > 0.7 ? 'completed' : 
                                inspectionData.overall_confidence > 0.3 ? 'partial' : 'failed',

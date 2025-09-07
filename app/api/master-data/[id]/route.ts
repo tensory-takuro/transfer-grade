@@ -5,14 +5,16 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '@/lib/types/supabase';
+import { AcceptanceStandard } from '@/lib/types/database-tables';
 
 // 個別マスタデータの取得
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params;
+    const resolvedParams = await params;
+    const { id } = resolvedParams;
 
     if (!id) {
       return NextResponse.json(
@@ -73,10 +75,11 @@ export async function GET(
 // マスタデータの削除
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params;
+    const resolvedParams = await params;
+    const { id } = resolvedParams;
 
     if (!id) {
       return NextResponse.json(
@@ -120,7 +123,7 @@ export async function DELETE(
     const { data: usageCheck, error: usageError } = await supabase
       .from('acceptance_inspection_records')
       .select('id, record_title')
-      .eq('product_grade', existingData.product_grade)
+      .eq('product_grade', (existingData as any).product_grade)
       .limit(5);
 
     if (usageError) {
@@ -145,14 +148,14 @@ export async function DELETE(
       .update({
         is_active: false,
         updated_at: new Date().toISOString()
-      })
+      } as any)
       .eq('id', id);
 
     if (deleteError) {
       throw deleteError;
     }
 
-    console.log('マスタデータ削除完了:', existingData.product_grade, 'v' + existingData.version);
+        console.log('マスタデータ削除完了:', existingData.product_grade, 'v' + existingData.version);
 
     return NextResponse.json({
       success: true,
@@ -184,10 +187,11 @@ export async function DELETE(
 // マスタデータの更新
 export async function PUT(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-    const { id } = params;
+    const resolvedParams = await params;
+    const { id } = resolvedParams;
     const updateData = await request.json();
 
     if (!id) {
@@ -230,7 +234,7 @@ export async function PUT(
     return NextResponse.json({
       success: true,
       data,
-      message: `マスタデータ「${data.product_grade}」を更新しました`
+      message: `マスタデータ「${(data as any).product_grade}」を更新しました`
     });
 
   } catch (error: any) {

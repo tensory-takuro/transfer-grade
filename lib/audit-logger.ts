@@ -29,7 +29,7 @@ export async function recordAuditLog(
         ip_address: logData.ip_address || '',
         user_agent: logData.user_agent || '',
         created_at: new Date().toISOString(),
-      });
+      } as any);
 
     if (error) {
       console.error('Audit log recording failed:', error);

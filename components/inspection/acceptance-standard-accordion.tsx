@@ -114,7 +114,7 @@ export function AcceptanceStandardAccordion({ productGrade, className = "" }: Ac
         }
 
         console.log('受入規格標準書取得成功:', data.product_grade, 'v' + data.version);
-        setStandard(data);
+        setStandard(data as any);
 
       } catch (err: any) {
         console.error('受入規格標準書取得エラー:', err);

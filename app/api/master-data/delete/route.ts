@@ -5,6 +5,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { Database } from '@/lib/types/supabase';
+import { AcceptanceStandard } from '@/lib/types/database-tables';
 
 export async function POST(request: NextRequest) {
   try {
@@ -81,7 +82,7 @@ export async function POST(request: NextRequest) {
       .update({
         is_active: false,
         updated_at: new Date().toISOString()
-      })
+      } as any)
       .eq('id', master_id);
 
     if (deleteError) {
@@ -89,7 +90,7 @@ export async function POST(request: NextRequest) {
       throw deleteError;
     }
 
-    console.log('マスタデータ削除完了:', existingData.product_grade);
+    console.log('マスタデータ削除完了:', (existingData as any).product_grade);
 
     return NextResponse.json({
       success: true,

@@ -586,9 +586,21 @@ export async function generateStructuredData(
         const coverRingMatch = extractedText.match(/COVER\s*RING\s*([A-Z0-9\-]+)/i);
         safeData.cover_ring_no = safeData.cover_ring_no || coverRingMatch?.[1] || '';
       } else if (fileType === 'material_inspection_report') {
-        safeData.product_spec = safeData.product_spec || extractGradeFromText(extractedText) || '';
+        // 材料検査成績表では work_number と material_specification を使用
+        safeData.work_number = safeData.work_number || (extractContainerNumbersFromText(extractedText) || [])[0] || '';
+        safeData.material_specification = safeData.material_specification || extractGradeFromText(extractedText) || '';
         safeData.part_name = safeData.part_name || extractProductNameFromText(extractedText) || '';
-        safeData.manufacturing_no = safeData.manufacturing_no || (extractContainerNumbersFromText(extractedText) || [])[0] || '';
+        
+        // データベース保存用のフィールドも設定
+        safeData.product_spec = safeData.material_specification;
+        safeData.manufacturing_no = safeData.work_number;
+        
+        console.log('材料検査成績表フィールドマッピング:', {
+          work_number: safeData.work_number,
+          material_specification: safeData.material_specification,
+          product_spec: safeData.product_spec,
+          manufacturing_no: safeData.manufacturing_no
+        });
       }
 
       console.log('構造化データ生成成功:', Object.keys(safeData));
