@@ -3,10 +3,8 @@
 import { useState } from 'react';
 // 統一型定義をインポート
 import {
-  type OCRResult,
   type StructuredData,
-  type OCRProcessingResult,
-  type FileType
+  type OCRProcessingResult
 } from '@/lib/types/ocr';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
@@ -18,7 +16,6 @@ import { toast } from 'sonner';
 import { useAuth } from '@/components/auth/auth-provider';
 import { supabase } from '@/lib/supabase/client';
 import { 
-  Eye, 
   Edit3, 
   Save, 
   Brain, 
@@ -29,17 +26,6 @@ import {
   ArrowRight,
   Undo2
 } from 'lucide-react';
-
-
-
-// 統一型定義をインポート
-import {
-  type OCRResult,
-  type StructuredData,
-  type OCRProcessingResult,
-  type FileType
-} from '@/lib/types/ocr';
-}
 
 interface OCRResultEditorProps {
   results: OCRProcessingResult[];
@@ -87,7 +73,7 @@ export function OCRResultEditor({
   };
 
   // 構造化データの更新
-  const updateStructuredField = (fileId: string, field: string, value: any) => {
+  const updateStructuredField = (fileId: string, field: string, value: string | string[]) => {
     setEditedStructuredData(prev => ({
       ...prev,
       [fileId]: {
@@ -119,12 +105,12 @@ export function OCRResultEditor({
       const { error } = await supabase
         .from('uploaded_files')
         .update({
-          ocr_extracted_data: {
+          ocr_extracted_data: JSON.stringify({
             ...editedData,
             extracted_text: editedText,
             edited_at: new Date().toISOString(),
             edited_by: user.id,
-          },
+          }) as any,
           updated_at: new Date().toISOString(),
         })
         .eq('id', fileId);

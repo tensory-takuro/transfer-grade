@@ -1,7 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { Database } from '@/lib/types/supabase';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
+import { recordAuditLog } from '@/lib/audit-logger';
 
 // 検査記録の詳細取得
 export async function GET(
@@ -20,22 +19,22 @@ export async function GET(
     console.log('Authentication successful for user:', user.id);
     const recordId = params.id;
 
-    // 検査記録の詳細取得（関連ファイル情報も含む）
+    // 検査記録の詳細取得（新テーブル構造に対応）
     const { data, error } = await supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .select(`
         *,
-        inspection_report:uploaded_inspection_report_id(
+        inspection_report:inspection_report_file_id(
           id, filename, storage_path, file_size, mime_type, 
           ocr_extracted_data, ocr_confidence_score, ocr_processing_status,
           llm_validation_status, llm_validation_score, llm_validation_details
         ),
-        mill_sheet:uploaded_mill_sheet_list_id(
+        mill_sheet:mill_sheet_file_id(
           id, filename, storage_path, file_size, mime_type,
           ocr_extracted_data, ocr_confidence_score, ocr_processing_status,
           llm_validation_status, llm_validation_score, llm_validation_details
         ),
-        material_report:uploaded_material_inspection_report_id(
+        material_report:material_report_file_id(
           id, filename, storage_path, file_size, mime_type,
           ocr_extracted_data, ocr_confidence_score, ocr_processing_status,
           llm_validation_status, llm_validation_score, llm_validation_details
@@ -60,7 +59,7 @@ export async function GET(
       );
     }
 
-    console.log('Record fetched successfully:', { id: data.id, record_no: data.record_no });
+    console.log('Record fetched successfully:', { id: data.id, record_title: data.record_title });
 
     // 総合判定の計算
     const overallAssessment = calculateOverallAssessment(data);
@@ -97,13 +96,32 @@ export async function PUT(
     const recordId = params.id;
     const updateData = await request.json();
 
-    // 更新可能フィールドのフィルタリング
+    // デバッグ: 受信したデータをログ出力
+    console.log('=== 検査記録更新API ===');
+    console.log('Record ID:', recordId);
+    console.log('受信データ（重要フィールド）:', {
+      id: updateData.id,
+      product_grade: updateData.product_grade,
+      container_serial_no: updateData.container_serial_no,
+      quantity: updateData.quantity,
+      inspector_name: updateData.inspector_name,
+      dimension_result_abnormal: updateData.dimension_result_abnormal,
+      ndt_result_abnormal: updateData.ndt_result_abnormal,
+      appearance_result_abnormal: updateData.appearance_result_abnormal,
+      color_tone_result_abnormal: updateData.color_tone_result_abnormal,
+    });
+
+    // 更新可能フィールドのフィルタリング（新テーブル構造に対応）
     const allowedFields = [
-      'receipt_date', 'product_name', 'standard_grade', 'inspected_grade',
-      'container_no_start', 'container_no_end', 'quantity_inspected',
-      'drawing_no_dimension', 'drawing_no_assembly_part',
-      'nondestructive_inspection_ok', 'appearance_ok', 'color_tone_ok',
-      'comments', 'overall_pass_fail'
+      'product_grade', 'container_serial_no', 'quantity',
+      'dimension_drawing_no', 'assembly_drawing_no',
+      'dimension_result_abnormal', 'ndt_result_abnormal', 
+      'appearance_result_abnormal', 'color_tone_result_abnormal',
+      'inspection_date', 'inspector_name', 'status', 'overall_pass_fail',
+      'shell_manufacturing_no', 'shell_material_spec', 'shell_material_consistency',
+      'shell_flange_a_manufacturing_no', 'shell_flange_a_material_spec', 'shell_flange_a_material_consistency',
+      'shell_flange_b_manufacturing_no', 'shell_flange_b_material_spec', 'shell_flange_b_material_consistency',
+      'cover_ring_manufacturing_no', 'cover_ring_material_spec', 'cover_ring_material_consistency'
     ];
 
     const filteredUpdateData = Object.keys(updateData)
@@ -116,10 +134,14 @@ export async function PUT(
     // updated_at フィールドを追加
     filteredUpdateData.updated_at = new Date().toISOString();
 
+    // デバッグ: フィルタリング後のデータをログ出力
+    console.log('フィルタリング後の更新データ:', filteredUpdateData);
+    console.log('更新対象フィールド数:', Object.keys(filteredUpdateData).length);
+
     // 総合合否判定の自動計算（overall_pass_failが指定されていない場合）
     if (!('overall_pass_fail' in filteredUpdateData)) {
       const currentRecord = await supabase
-        .from('receipt_inspection_records')
+        .from('acceptance_inspection_records')
         .select('*')
         .eq('id', recordId)
         .single();
@@ -132,7 +154,7 @@ export async function PUT(
 
     // 検査記録を更新
     const { data, error } = await supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .update(filteredUpdateData)
       .eq('id', recordId)
       .select()
@@ -140,24 +162,41 @@ export async function PUT(
 
     if (error) {
       console.error('Inspection record update error:', error);
+      console.error('Error details:', {
+        message: error.message,
+        code: error.code,
+        details: error.details,
+        hint: error.hint
+      });
       return NextResponse.json(
-        { error: '検査記録の更新に失敗しました' },
+        { error: '検査記録の更新に失敗しました', details: error.message },
         { status: 500 }
       );
     }
 
     if (!data) {
+      console.error('No data returned after update');
       return NextResponse.json(
         { error: '検査記録が見つかりません' },
         { status: 404 }
       );
     }
 
+    // デバッグ: 更新後のデータをログ出力
+    console.log('更新成功:', {
+      id: data.id,
+      container_serial_no: data.container_serial_no,
+      quantity: data.quantity,
+      ndt_result_abnormal: data.ndt_result_abnormal,
+      appearance_result_abnormal: data.appearance_result_abnormal,
+      color_tone_result_abnormal: data.color_tone_result_abnormal
+    });
+
     // 監査ログの記録
     await recordAuditLog(supabase, {
       user_id: user.id,
       action: 'update',
-      table_name: 'receipt_inspection_records',
+      table_name: 'acceptance_inspection_records',
       record_id: recordId,
       old_values: updateData, // 簡略化: 実際には更新前の値を記録
       new_values: filteredUpdateData,
@@ -196,14 +235,14 @@ export async function DELETE(
 
     // 削除前に記録を取得（監査ログ用）
     const { data: recordToDelete } = await supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .select('*')
       .eq('id', recordId)
       .single();
 
     // 検査記録を削除
     const { error } = await supabase
-      .from('receipt_inspection_records')
+      .from('acceptance_inspection_records')
       .delete()
       .eq('id', recordId);
 
@@ -218,9 +257,9 @@ export async function DELETE(
     // 関連ファイルのrelated_record_idをクリア
     if (recordToDelete) {
       const fileIds = [
-        recordToDelete.uploaded_inspection_report_id,
-        recordToDelete.uploaded_mill_sheet_list_id,
-        recordToDelete.uploaded_material_inspection_report_id,
+        recordToDelete.inspection_report_file_id,
+        recordToDelete.mill_sheet_file_id,
+        recordToDelete.material_report_file_id,
       ].filter((id): id is string => Boolean(id));
 
       if (fileIds.length > 0) {
@@ -234,7 +273,7 @@ export async function DELETE(
       await recordAuditLog(supabase, {
         user_id: user.id,
         action: 'delete',
-        table_name: 'receipt_inspection_records',
+        table_name: 'acceptance_inspection_records',
         record_id: recordId,
         old_values: recordToDelete,
         new_values: null,
@@ -257,18 +296,17 @@ export async function DELETE(
   }
 }
 
-// 総合評価計算
+// 総合評価計算（新テーブル構造に対応）
 function calculateOverallAssessment(record: any) {
   const checks = [
-    record.grade_match,
-    record.drawing_no_match,
-    record.dimension_spec_match,
-    record.dimension_method_match,
-    record.dimension_frequency_match,
-    record.dimension_results_pass,
-    record.nondestructive_inspection_ok,
-    record.appearance_ok,
-    record.color_tone_ok,
+    !record.dimension_result_abnormal,  // 寸法検査正常
+    !record.ndt_result_abnormal,       // 非破壊検査正常
+    !record.appearance_result_abnormal, // 外観検査正常
+    !record.color_tone_result_abnormal, // 色調検査正常
+    record.shell_material_consistency,  // シェル材質整合性
+    record.shell_flange_a_material_consistency, // フランジA材質整合性
+    record.shell_flange_b_material_consistency, // フランジB材質整合性
+    record.cover_ring_material_consistency,     // カバーリング材質整合性
   ];
 
   const definedChecks = checks.filter(check => check !== null);
@@ -284,68 +322,37 @@ function calculateOverallAssessment(record: any) {
   };
 }
 
-// 自動合否判定の計算
+// 自動合否判定の計算（新テーブル構造に対応）
 function calculateAutoPassFail(record: any): boolean | null {
-  // 重要項目のチェック
+  // 重要項目のチェック（異常がある場合は不合格）
   const criticalChecks = [
-    record.grade_match,
-    record.nondestructive_inspection_ok,
-    record.appearance_ok,
+    record.ndt_result_abnormal,       // 非破壊検査異常
+    record.appearance_result_abnormal, // 外観検査異常
+    record.dimension_result_abnormal,  // 寸法検査異常
   ];
 
-  // いずれかの重要項目が不合格の場合、全体不合格
-  if (criticalChecks.some(check => check === false)) {
+  // いずれかの重要項目で異常がある場合、全体不合格
+  if (criticalChecks.some(check => check === true)) {
     return false;
   }
 
   // 全ての定義済みチェック項目を取得
   const allChecks = [
-    record.grade_match,
-    record.drawing_no_match,
-    record.dimension_spec_match,
-    record.dimension_method_match,
-    record.dimension_frequency_match,
-    record.dimension_results_pass,
-    record.nondestructive_inspection_ok,
-    record.appearance_ok,
-    record.color_tone_ok,
+    record.dimension_result_abnormal,
+    record.ndt_result_abnormal,
+    record.appearance_result_abnormal,
+    record.color_tone_result_abnormal,
   ];
 
   const definedChecks = allChecks.filter(check => check !== null);
-  const failedChecks = allChecks.filter(check => check === false);
+  const abnormalChecks = allChecks.filter(check => check === true);
 
   // 判定項目が不足している場合は判定保留
-  if (definedChecks.length < 5) {
+  if (definedChecks.length < 3) {
     return null;
   }
 
-  // 不合格項目が20%以下の場合は合格
-  const failureRate = failedChecks.length / definedChecks.length;
-  return failureRate <= 0.2;
+  // 異常項目がない場合は合格
+  return abnormalChecks.length === 0;
 }
 
-// 監査ログの記録
-async function recordAuditLog(supabase: any, logData: {
-  user_id: string;
-  action: string;
-  table_name: string;
-  record_id: string;
-  old_values: any;
-  new_values: any;
-}) {
-  try {
-    await supabase.from('audit_logs').insert({
-      user_id: logData.user_id,
-      action: logData.action,
-      table_name: logData.table_name,
-      record_id: logData.record_id,
-      old_values: logData.old_values,
-      new_values: logData.new_values,
-      ip_address: null, // 実装時にrequest.ipから取得
-      user_agent: null, // 実装時にrequest.headersから取得
-    });
-  } catch (error) {
-    console.error('Audit log recording error:', error);
-    // エラーが発生してもメイン処理は継続
-  }
-}

@@ -1,4 +1,4 @@
-import { createClient } from '@supabase/supabase-js';
+import { SupabaseClient } from '@supabase/supabase-js';
 import { Database } from '@/lib/types/supabase';
 
 interface AuditLogData {
@@ -6,14 +6,14 @@ interface AuditLogData {
   action: string;
   table_name: string;
   record_id: string;
-  old_values?: any;
-  new_values?: any;
+  old_values?: Record<string, unknown>;
+  new_values?: Record<string, unknown>;
   ip_address?: string;
   user_agent?: string;
 }
 
 export async function recordAuditLog(
-  supabase: any,
+  supabase: SupabaseClient<Database>,
   logData: AuditLogData
 ): Promise<void> {
   try {

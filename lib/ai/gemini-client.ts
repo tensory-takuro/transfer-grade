@@ -327,7 +327,7 @@ function getFastExtractionPrompt(fileType: string): string {
 
 {
   "product_grade": "製品グレード（材質名・規格名）",
-  "container_serial_no_text": "容器番号（範囲表記含む）",
+  "container_serial_no_text": "容器番号（最小番号～最大番号の範囲形式）",
   "container_numbers": ["252096", "252097", "252098"],
   "declared_quantity": 数量（数値のみ）,
   "inspection_date": "検査日（YYYY-MM-DD形式）",
@@ -636,7 +636,7 @@ ${extractedText}
 
 {
   "product_grade": "製品グレード（例: NM-810FC, A5052TD-H32）",
-  "container_serial_no_text": "容器番号（OCR読み取りそのまま）",
+  "container_serial_no_text": "容器番号（最小番号～最大番号の範囲形式）",
   "container_numbers": ["252096", "252097", "252098", "..."],
   "declared_quantity": "申告数量（本数）",
   "inspection_date": "検査日（YYYY-MM-DD形式）",
@@ -677,7 +677,7 @@ ${extractedText}
 
 **重要な抽出ルール：**
 - container_numbers: 容器番号を個別に配列で抽出（連続番号252296252297252298252299252300は["252296","252297","252298","252299","252300"]に分割）
-- container_serial_no_text: 元の表記をそのまま抽出（範囲や連続番号含む）
+- container_serial_no_text: **範囲形式で表記**（例：252296～252300、単一の場合はそのまま）
 - inspection_date: 検査実施日を正確に抽出（今日の日付ではなく文書記載の日付）
 - dimension_drawing_no: 図面番号を完全に抽出（REV.Cなどリビジョン番号も含む）
 - assembly_drawing_no: 組立図面番号を完全に抽出（REV.Gなどリビジョン番号も含む）

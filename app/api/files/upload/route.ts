@@ -17,11 +17,11 @@ interface UploadResult {
   error?: string;
 }
 
-// リクエストボディの型定義
-interface UploadRequest {
-  file_type: FileType;
-  filename: string;
-}
+// 未使用のため削除
+// interface UploadRequest {
+//   file_type: FileType;
+//   filename: string;
+// }
 
 export async function POST(request: NextRequest) {
   try {
@@ -144,7 +144,7 @@ export async function POST(request: NextRequest) {
     const storagePath = `files/${user.id}/${fileType}/${uniqueFilename}`;
 
     // Supabase Storageにファイルをアップロード
-    const { data: uploadData, error: uploadError } = await supabase.storage
+    const { error: uploadError } = await supabase.storage
       .from('documents') // バケット名
       .upload(storagePath, file, {
         cacheControl: '3600',
@@ -201,11 +201,12 @@ export async function POST(request: NextRequest) {
     };
 
     // 抽出された日付があれば含める
-    if (extractedDate) {
-      (result as any).extracted_date = extractedDate;
-    }
+    const finalResult = {
+      ...result,
+      ...(extractedDate && { extracted_date: extractedDate })
+    };
 
-    return NextResponse.json(result, { status: 201 });
+    return NextResponse.json(finalResult, { status: 201 });
 
   } catch (error) {
     console.error('Unexpected error in file upload:', error);
@@ -338,15 +339,16 @@ export async function PUT(request: NextRequest) {
           filename: dbData.filename,
           storage_path: dbData.storage_path,
           file_type: dbData.file_type as FileType,
-          file_size: (dbData as any).file_size || file.size,
+          file_size: dbData.file_size || file.size,
           success: true,
         };
 
-        if (extractedDate) {
-          (result as any).extracted_date = extractedDate;
-        }
+        const finalResult = {
+          ...result,
+          ...(extractedDate && { extracted_date: extractedDate })
+        };
 
-        results.push(result);
+        results.push(finalResult);
 
       } catch (fileError) {
         console.error(`Error processing file ${originalFilename}:`, fileError);
@@ -385,7 +387,7 @@ async function processSingleFile(
   file: File,
   fileType: FileType,
   originalFilename: string,
-  user: any,
+  user: { id: string },
   supabase: any
 ): Promise<NextResponse> {
   try {
@@ -447,7 +449,7 @@ async function processSingleFile(
     if (uploadError) {
       console.error('Storage upload error:', uploadError);
       return NextResponse.json(
-        { error: `ストレージエラー: ${uploadError.message}` },
+        { error: `ストレージエラー: ${uploadError?.message || 'アップロード失敗'}` },
         { status: 500 }
       );
     }
@@ -476,7 +478,7 @@ async function processSingleFile(
     if (dbError) {
       console.error('Database insert error:', dbError);
       return NextResponse.json(
-        { error: `データベースエラー: ${dbError.message}` },
+        { error: `データベースエラー: ${dbError?.message || 'データ保存失敗'}` },
         { status: 500 }
       );
     }
@@ -485,19 +487,20 @@ async function processSingleFile(
 
     // クライアント側が期待する形式でレスポンスを返す
     const result = {
-      id: dbData.id,
-      filename: dbData.filename,
-      storage_path: dbData.storage_path,
-      file_type: dbData.file_type,
-      file_size: dbData.file_size,
+      id: (dbData as any).id,
+      filename: (dbData as any).filename,
+      storage_path: (dbData as any).storage_path,
+      file_type: (dbData as any).file_type,
+      file_size: (dbData as any).file_size,
       success: true,
     };
 
-    if (extractedDate) {
-      (result as any).extracted_date = extractedDate;
-    }
+    const finalResult = {
+      ...result,
+      ...(extractedDate && { extracted_date: extractedDate })
+    };
 
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(finalResult, { status: 200 });
 
   } catch (error) {
     console.error('Error in processSingleFile:', error);
@@ -518,7 +521,7 @@ function extractDateFromFilename(filename: string): string | null {
   const match = filename.match(dateRegex);
   
   if (match) {
-    const [_, year, month, day] = match;
+    const [, year, month, day] = match;
     const date = new Date(parseInt(year), parseInt(month) - 1, parseInt(day));
     
     // 有効な日付かチェック

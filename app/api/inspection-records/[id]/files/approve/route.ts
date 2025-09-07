@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { getSupabaseFromRequest } from '@/lib/supabase/server';
+import { getSupabaseFromRequest } from '@/lib/api/auth';
 import { recordAuditLog } from '@/lib/audit-logger';
 
 // 検査記録の承認
@@ -44,7 +44,7 @@ export async function POST(
     }
 
     // 承認・差し戻し処理
-    const updateData: any = {
+    const updateData: Record<string, unknown> = {
       approval_status: action === 'approve' ? 'approved' : 'rejected',
       approved_by: action === 'approve' ? user.id : null,
       approved_at: action === 'approve' ? new Date().toISOString() : null,

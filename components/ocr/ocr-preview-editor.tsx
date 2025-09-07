@@ -14,7 +14,7 @@ import {
   Eye, 
   Edit3, 
   Save, 
-  FileTransfer, 
+  Upload, 
   Loader2, 
   CheckCircle, 
   AlertTriangle,
@@ -566,7 +566,7 @@ export function OCRPreviewEditor({ file, isOpen, onClose, onTransferToRecord }: 
                   </>
                 ) : (
                   <>
-                    <FileTransfer className="mr-2 h-4 w-4" />
+                    <Upload className="mr-2 h-4 w-4" />
                     記録表に転記
                   </>
                 )}

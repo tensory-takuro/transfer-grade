@@ -241,17 +241,36 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
       product_grade: safeRawData.grade || safeRawData.product_grade || '',
       file_name: file.filename,
       container_serial_no_text: (() => {
-        console.log('=== 容器番号テキスト生成 ===');
+        console.log('=== 容器番号テキスト生成（範囲優先） ===');
+        console.log('safeRawData.container_numbers:', safeRawData.container_numbers);
         console.log('safeRawData.container_serial_no_text:', safeRawData.container_serial_no_text);
         console.log('safeRawData.container_serial_no:', safeRawData.container_serial_no);
         console.log('safeRawData.container_number:', safeRawData.container_number);
-        console.log('safeRawData.container_numbers:', safeRawData.container_numbers);
         
-        if (safeRawData.container_serial_no_text) {
-          console.log('container_serial_no_text使用:', safeRawData.container_serial_no_text);
+        // 優先順位1: container_numbers配列がある場合は常に範囲フォーマットを使用
+        if (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0) {
+          const formatted = formatContainerRange(safeRawData.container_numbers);
+          console.log('container_numbers配列から範囲生成:', formatted);
+          return formatted;
+        }
+        
+        // 優先順位2: 既存のテキストから数値を抽出して範囲フォーマット
+        if (safeRawData.container_serial_no_text && typeof safeRawData.container_serial_no_text === 'string') {
+          const extractedNumbers = extractContainerNumbersFromString(safeRawData.container_serial_no_text);
+          if (extractedNumbers.length > 1) {
+            const formatted = formatContainerRange(extractedNumbers);
+            console.log('既存テキストから数値抽出して範囲生成:', formatted);
+            return formatted;
+          } else if (extractedNumbers.length === 1) {
+            console.log('単一番号のためそのまま使用:', extractedNumbers[0]);
+            return extractedNumbers[0];
+          }
+          // 数値抽出できない場合は元のテキストを使用
+          console.log('数値抽出失敗、元テキスト使用:', safeRawData.container_serial_no_text);
           return safeRawData.container_serial_no_text;
         }
         
+        // 優先順位3: 単一の容器番号フィールド
         if (safeRawData.container_serial_no) {
           console.log('container_serial_no使用:', safeRawData.container_serial_no);
           return safeRawData.container_serial_no;
@@ -262,24 +281,8 @@ export function OCRResultModal({ isOpen, onClose, file, ocrResult, onTransferDat
           return safeRawData.container_number;
         }
         
-        if (Array.isArray(safeRawData.container_numbers) && safeRawData.container_numbers.length > 0) {
-          const formatted = formatContainerRange(safeRawData.container_numbers);
-          console.log('container_numbers配列から生成:', formatted);
-          return formatted;
-        }
-        
-        // フォールバック: 文字列から直接抽出を試行
-        if (safeRawData.container_serial_no_text && typeof safeRawData.container_serial_no_text === 'string') {
-          const extractedNumbers = extractContainerNumbersFromString(safeRawData.container_serial_no_text);
-          if (extractedNumbers.length > 0) {
-            const formatted = formatContainerRange(extractedNumbers);
-            console.log('文字列から直接抽出して生成:', formatted);
-            return formatted;
-          }
-        }
-        
         console.log('容器番号テキスト生成失敗: 空文字');
-        return safeRawData.container_serial_no_text || '';
+        return '';
       })(),
       declared_quantity: (() => {
         console.log('=== 本数計算ロジック ===');

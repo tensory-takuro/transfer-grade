@@ -1,11 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
 import { 
   validateMultipleDimensionTolerances, 
   createToleranceValidationSummary,
   extractMeasurementsFromOCRData
 } from '@/lib/validation/dimension-tolerance-validator';
-import { Database } from '@/lib/types/supabase';
 import { getSupabaseFromRequest } from '@/lib/api/auth';
 
 // 検査記録作成用のインターフェース
@@ -235,13 +233,23 @@ async function extractDataFromUploadedFiles(
         );
         extractedData.color_tone_result_abnormal = colorToneResult !== null ? !colorToneResult : null;
 
-        // 容器番号の抽出（新テーブルでは単一フィールド）
+        // 容器番号の抽出（範囲形式優先）
         if (structuredData?.container_numbers && Array.isArray(structuredData.container_numbers) && structuredData.container_numbers.length > 0) {
-          // 配列の場合は範囲形式で結合
-          if (structuredData.container_numbers.length === 1) {
-            extractedData.container_serial_no = structuredData.container_numbers[0];
+          // 配列の場合は最小値～最大値の範囲形式で結合
+          const numericContainers = structuredData.container_numbers
+            .map(num => parseInt(num))
+            .filter(num => !isNaN(num) && num > 0)
+            .sort((a, b) => a - b);
+            
+          if (numericContainers.length === 1) {
+            extractedData.container_serial_no = numericContainers[0].toString();
+          } else if (numericContainers.length > 1) {
+            const minNumber = Math.min(...numericContainers);
+            const maxNumber = Math.max(...numericContainers);
+            extractedData.container_serial_no = `${minNumber}～${maxNumber}`;
           } else {
-            extractedData.container_serial_no = `${structuredData.container_numbers[0]}-${structuredData.container_numbers[structuredData.container_numbers.length - 1]}`;
+            // 数値変換失敗時は元の配列を文字列結合
+            extractedData.container_serial_no = structuredData.container_numbers.join(', ');
           }
         } else if (structuredData?.container_number) {
           extractedData.container_serial_no = structuredData.container_number;

@@ -23,7 +23,9 @@ import {
   Loader2,
   Upload,
   Eye,
-  Clock
+  Clock,
+  Brain,
+  Mail
 } from 'lucide-react';
 import { OCRTransferPanel } from './ocr-transfer-panel-fixed';
 import { InspectionStatusSelect } from '@/components/ui/inspection-status-select';
@@ -31,12 +33,18 @@ import { DataFieldWithStatus } from '@/components/ui/data-field-with-status';
 import { AcceptanceStandardAccordion } from './acceptance-standard-accordion';
 import { DimensionDetailModal } from '../ocr/dimension-detail-modal';
 import { FieldClassificationConfig, DEFAULT_FIELD_CLASSIFICATION } from '@/lib/types/field-classification';
+import { AIJudgmentCard } from './ai-judgment-card';
+import { EmailDraftModal } from './email-draft-modal';
 
 interface AcceptanceRecord {
   id: string;
   record_title: string;
   record_description: string | null;
   product_grade: string | null;
+  product_name?: string | null;
+  standard_grade?: string | null;
+  inspected_grade?: string | null;
+  receipt_date?: string | null;
   container_serial_no: string | null;
   quantity: number | null;
   dimension_drawing_no: string | null;
@@ -72,6 +80,8 @@ interface AcceptanceRecord {
   approved_at?: string | null;
   rejection_reason?: string | null;
   ocr_processed_at?: string | null;
+  ai_judgment_result?: any;
+  ai_judgment_timestamp?: string | null;
 }
 
 interface AcceptanceRecordDetailProps {
@@ -90,6 +100,19 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
   const [cachedOCRData, setCachedOCRData] = useState<any>(null); // OCRデータのローカルキャッシュ
   const [showDimensionDetail, setShowDimensionDetail] = useState(false);
   const [fieldClassification, setFieldClassification] = useState<FieldClassificationConfig>(DEFAULT_FIELD_CLASSIFICATION);
+  
+  // AI判定関連の状態
+  const [aiJudgment, setAiJudgment] = useState<any>(null);
+  const [judging, setJudging] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [showEmailModal, setShowEmailModal] = useState(false);
+
+  // 初期化時にAI判定結果を読み込み
+  useEffect(() => {
+    if (record.ai_judgment_result) {
+      setAiJudgment(record.ai_judgment_result);
+    }
+  }, [record.ai_judgment_result]);
 
   // 項目分類設定の取得
   useEffect(() => {
@@ -97,13 +120,17 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
       try {
         if (!record.product_grade) return;
 
-        const { supabase } = await import('@/lib/supabase/client');
-        const { data, error } = await supabase
-          .from('acceptance_standards')
-          .select('field_classification')
-          .eq('product_grade', record.product_grade)
-          .eq('is_active', true)
-          .maybeSingle();
+        // TODO: acceptance_standardsテーブルが利用可能になったら有効化
+        // const { supabase } = await import('@/lib/supabase/client');
+        // const { data, error } = await supabase
+        //   .from('acceptance_standards')
+        //   .select('field_classification')
+        //   .eq('product_grade', record.product_grade)
+        //   .eq('is_active', true)
+        //   .maybeSingle();
+        
+        const data = null;
+        const error = null;
 
         if (!error && data && (data as any).field_classification) {
           try {
@@ -133,10 +160,26 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
 
   // フィールド値の更新
   const handleFieldChange = (field: string, value: any) => {
-    setRecord(prev => ({
-      ...prev,
-      [field]: value
-    }));
+    console.log(`📝 フィールド更新: ${field} = ${value} (type: ${typeof value})`);
+    
+    setRecord(prev => {
+      const updated = {
+        ...prev,
+        [field]: value
+      };
+      
+      // 重要フィールドの更新を特別にログ出力
+      if (['container_serial_no', 'quantity', 'ndt_result_abnormal', 'appearance_result_abnormal', 'color_tone_result_abnormal'].includes(field)) {
+        console.log(`🎯 重要フィールド更新後の状態:`, {
+          field,
+          oldValue: (prev as any)[field],
+          newValue: value,
+          recordId: prev.id
+        });
+      }
+      
+      return updated;
+    });
     setHasChanges(true);
   };
 
@@ -189,7 +232,12 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
         // 転記されたフィールドを記録
         setTransferredFields(prev => new Set([...prev, targetKey]));
         
-        console.log(`転記: ${sourceKey} -> ${targetKey} = ${value} (type: ${typeof value})`);
+        console.log(`✅ 転記成功: ${sourceKey} -> ${targetKey} = ${value} (type: ${typeof value})`);
+        
+        // 重要フィールドの転記を特別にログ出力
+        if (['container_serial_no', 'quantity', 'ndt_result_abnormal', 'appearance_result_abnormal', 'color_tone_result_abnormal'].includes(targetKey)) {
+          console.log(`🔥 重要フィールド転記: ${targetKey} = ${value}`);
+        }
       }
     });
     
@@ -258,42 +306,47 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
         return;
       }
 
-      const { supabase } = await import('@/lib/supabase/client');
-      const { data: standardData, error } = await supabase
-        .from('acceptance_standards')
-        .select('*')
-        .eq('product_grade', record.product_grade)
-        .single();
+      // TODO: acceptance_standardsテーブルが利用可能になったら有効化
+      // const { supabase } = await import('@/lib/supabase/client');
+      // const { data: standardData, error } = await supabase
+      //   .from('acceptance_standards')
+      //   .select('*')
+      //   .eq('product_grade', record.product_grade)
+      //   .single();
 
-      if (error || !standardData) {
-        console.log('受入規格標準書が見つからないため照合をスキップ');
-        return;
-      }
+      // if (error || !standardData) {
+      //   console.log('受入規格標準書が見つからないため照合をスキップ');
+      //   return;
+      // }
+
+      console.log('受入規格標準書機能は一時的に無効化されています');
+      return;
 
       // 照合対象項目の比較
-      const comparisonFields = {
-        'product_grade': { ocr: extractedData.product_grade, standard: standardData.product_grade },
-        'dimension_drawing_no': { ocr: extractedData.dimension_drawing_no, standard: standardData.standard_dimension_drawing },
-        'assembly_drawing_no': { ocr: extractedData.assembly_drawing_no, standard: standardData.standard_assembly_drawing },
-        'shell_material_spec': { ocr: extractedData.shell_material_spec, standard: standardData.shell_standard_material },
-        'shell_flange_a_material_spec': { ocr: extractedData.shell_flange_a_material_spec, standard: standardData.shell_flange_standard_material },
-        'shell_flange_b_material_spec': { ocr: extractedData.shell_flange_b_material_spec, standard: standardData.shell_flange_standard_material },
-        'cover_ring_material_spec': { ocr: extractedData.cover_ring_material_spec, standard: standardData.cover_ring_standard_material }
-      };
+      // const comparisonFields = {
+      //   'product_grade': { ocr: extractedData.product_grade, standard: standardData.product_grade },
+      //   'dimension_drawing_no': { ocr: extractedData.dimension_drawing_no, standard: standardData.standard_dimension_drawing },
+      //   'assembly_drawing_no': { ocr: extractedData.assembly_drawing_no, standard: standardData.standard_assembly_drawing },
+      //   'shell_material_spec': { ocr: extractedData.shell_material_spec, standard: standardData.shell_standard_material },
+      //   'shell_flange_a_material_spec': { ocr: extractedData.shell_flange_a_material_spec, standard: standardData.shell_flange_standard_material },
+      //   'shell_flange_b_material_spec': { ocr: extractedData.shell_flange_b_material_spec, standard: standardData.shell_flange_standard_material },
+      //   'cover_ring_material_spec': { ocr: extractedData.cover_ring_material_spec, standard: standardData.cover_ring_standard_material }
+      // };
 
-      const newComparisonResults: Record<string, 'match' | 'mismatch' | 'pending'> = {};
+      // 照合処理は一時的に無効化
+      // const newComparisonResults: Record<string, 'match' | 'mismatch' | 'pending'> = {};
       
-      Object.entries(comparisonFields).forEach(([fieldName, { ocr, standard }]) => {
-        if (ocr && standard) {
-          newComparisonResults[fieldName] = ocr === standard ? 'match' : 'mismatch';
-          console.log(`照合結果 ${fieldName}: OCR[${ocr}] vs 標準[${standard}] = ${newComparisonResults[fieldName]}`);
-        } else {
-          newComparisonResults[fieldName] = 'pending';
-        }
-      });
+      // Object.entries(comparisonFields).forEach(([fieldName, { ocr, standard }]) => {
+      //   if (ocr && standard) {
+      //     newComparisonResults[fieldName] = ocr === standard ? 'match' : 'mismatch';
+      //     console.log(`照合結果 ${fieldName}: OCR[${ocr}] vs 標準[${standard}] = ${newComparisonResults[fieldName]}`);
+      //   } else {
+      //     newComparisonResults[fieldName] = 'pending';
+      //   }
+      // });
 
-      setComparisonResults(newComparisonResults);
-      console.log('照合処理完了:', newComparisonResults);
+      // setComparisonResults(newComparisonResults);
+      // console.log('照合処理完了:', newComparisonResults);
 
     } catch (error) {
       console.error('照合処理エラー:', error);
@@ -342,60 +395,73 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
         return;
       }
 
-      const { supabase } = await import('@/lib/supabase/client');
-      const { data: standardData, error } = await supabase
-        .from('acceptance_standards')
-        .select('*')
-        .eq('product_grade', record.product_grade)
-        .single();
+      // TODO: acceptance_standardsテーブルが利用可能になったら有効化
+      // const { supabase } = await import('@/lib/supabase/client');
+      // const { data: standardData, error } = await supabase
+      //   .from('acceptance_standards')
+      //   .select('*')
+      //   .eq('product_grade', record.product_grade)
+      //   .single();
 
-      if (error || !standardData) {
-        console.log('受入規格標準書が見つからないため寸法検査は未検査のまま');
-        return;
-      }
-
-      // 寸法測定結果の判定
-      let hasAbnormal = false;
-      
-      for (const measurement of extractedData.measurements) {
-        // 各測定箇所の値をチェック（A～J）
-        const dimensionKeys = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I', 'J'];
-        
-        for (const key of dimensionKeys) {
-          const measuredValue = parseFloat(measurement[key]);
-          if (isNaN(measuredValue)) continue;
-          
-          // 標準書から対応する範囲情報を取得
-          const rangeField = `dimension_${key.toLowerCase()}_range` as keyof typeof standardData;
-          const rangeData = standardData[rangeField];
-          
-          if (rangeData && typeof rangeData === 'object' && !Array.isArray(rangeData)) {
-            const rangeObj = rangeData as any;
-            const upperLimit = rangeObj.upper_limit || rangeObj.max;
-            const lowerLimit = rangeObj.lower_limit || rangeObj.min;
-            
-            if (upperLimit !== null && lowerLimit !== null) {
-              // 範囲チェック（上限・下限を含む）
-              if (measuredValue < lowerLimit || measuredValue > upperLimit) {
-                hasAbnormal = true;
-                console.log(`寸法異常検出: ${key} = ${measuredValue} (範囲: ${lowerLimit}~${upperLimit})`);
-              } else {
-                console.log(`寸法正常: ${key} = ${measuredValue} (範囲: ${lowerLimit}~${upperLimit})`);
-              }
-            }
-          }
-        }
-      }
-      
-      // 寸法検査結果を更新
-      const dimensionResult = hasAbnormal;
-      handleFieldChange('dimension_result_abnormal', dimensionResult);
-      setTransferredFields(prev => new Set([...prev, 'dimension_result_abnormal']));
-      
-      console.log(`寸法検査結果: ${hasAbnormal ? '異常' : '正常'}`);
-      
+      // if (error || !standardData) {
+      console.log('受入規格標準書機能は一時的に無効化されているため寸法検査は未検査のまま');
+      return;
     } catch (error) {
       console.error('寸法検査判定エラー:', error);
+    }
+  };
+
+  // 保存処理
+  const handleSave = async () => {
+    try {
+      setLoading(true);
+      
+      // デバッグ: 保存前のレコード状態をログ出力
+      console.log('=== 保存処理開始 ===');
+      console.log('保存対象レコード:', {
+        id: record.id,
+        product_grade: record.product_grade,
+        container_serial_no: record.container_serial_no,
+        quantity: record.quantity,
+        inspector_name: record.inspector_name,
+        dimension_result_abnormal: record.dimension_result_abnormal,
+        ndt_result_abnormal: record.ndt_result_abnormal,
+        appearance_result_abnormal: record.appearance_result_abnormal,
+        color_tone_result_abnormal: record.color_tone_result_abnormal,
+      });
+      
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('認証トークンが必要です');
+      }
+
+      const response = await fetch(`/api/inspection-records/${record.id}`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify(record),
+      });
+
+      if (!response.ok) {
+        const errorData = await response.json();
+        throw new Error(errorData.error || '保存に失敗しました');
+      }
+
+      const result = await response.json();
+      setRecord(result.record);
+      setHasChanges(false);
+      onRecordUpdate(result.record);
+      
+      toast.success('検査記録が更新されました');
+
+    } catch (error: any) {
+      console.error('保存エラー:', error);
+      toast.error(`保存中にエラーが発生しました: ${error.message}`);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -463,6 +529,8 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
     console.log(`検査結果判定不能: "${resultText}"`);
     return false;
   };
+
+
 
   // OCRから寸法データを取得
   const fetchDimensionDataFromOCR = async (): Promise<any[] | null> => {
@@ -551,10 +619,110 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
     return 'pending';
   };
 
-  // 保存処理
-  const handleSave = async () => {
+  // AI判定実行
+  const handleAIJudgment = async () => {
     try {
-      setLoading(true);
+      setJudging(true);
+      
+      const { supabase } = await import('@/lib/supabase/client');
+      const { data: { session }, error: sessionError } = await supabase.auth.getSession();
+      
+      console.log('セッション確認:', {
+        hasSession: !!session,
+        hasUser: !!session?.user,
+        hasToken: !!session?.access_token,
+        sessionError,
+        userId: session?.user?.id,
+        tokenLength: session?.access_token?.length
+      });
+      
+      if (sessionError) {
+        console.error('セッション取得エラー:', sessionError);
+        throw new Error(`認証エラー: ${sessionError.message}`);
+      }
+      
+      if (!session || !session.access_token) {
+        throw new Error('認証トークンが必要です。再ログインしてください。');
+      }
+
+      const apiUrl = `/api/inspection-records/${record.id}/ai-judgment`;
+      console.log('AI判定API呼び出し開始:', {
+        url: apiUrl,
+        fullUrl: `${window.location.origin}${apiUrl}`,
+        recordId: record.id,
+        hasToken: !!session.access_token,
+        tokenPreview: session.access_token.substring(0, 20) + '...'
+      });
+
+      let response;
+      try {
+        response = await fetch(apiUrl, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${session.access_token}`,
+          },
+        });
+        console.log('fetch成功:', response.status, response.statusText);
+      } catch (fetchError) {
+        console.error('fetch失敗:', fetchError);
+        console.error('fetchエラー詳細:', {
+          name: fetchError instanceof Error ? fetchError.name : 'Unknown',
+          message: fetchError instanceof Error ? fetchError.message : 'Unknown error',
+          stack: fetchError instanceof Error ? fetchError.stack : 'No stack trace'
+        });
+        const errorMessage = fetchError instanceof Error ? fetchError.message : 'Unknown error';
+        throw new Error(`ネットワークエラー: ${errorMessage}`);
+      }
+
+      if (!response.ok) {
+        let errorMessage = 'AI判定に失敗しました';
+        try {
+          const errorData = await response.json();
+          errorMessage = errorData.error || errorMessage;
+        } catch (parseError) {
+          // JSONパースに失敗した場合はレスポンステキストを取得
+          const responseText = await response.text();
+          console.error('レスポンスパースエラー:', parseError);
+          console.error('レスポンス内容:', responseText);
+          errorMessage = `サーバーエラー (${response.status}): ${responseText.substring(0, 200)}...`;
+        }
+        throw new Error(errorMessage);
+      }
+
+      let result;
+      try {
+        result = await response.json();
+      } catch (parseError) {
+        const responseText = await response.text();
+        console.error('成功レスポンスのJSONパースエラー:', parseError);
+        console.error('レスポンス内容:', responseText);
+        throw new Error(`レスポンスの解析に失敗しました: ${responseText.substring(0, 200)}...`);
+      }
+      setAiJudgment(result.judgment);
+      
+      // レコードの状態も更新
+      setRecord(prev => ({
+        ...prev,
+        ai_judgment_result: result.judgment,
+        ai_judgment_timestamp: result.judgment.timestamp,
+        overall_pass_fail: result.record.overall_pass_fail
+      }));
+
+      toast.success('AI判定が完了しました');
+
+    } catch (error: any) {
+      console.error('AI判定エラー:', error);
+      toast.error(`AI判定中にエラーが発生しました: ${error.message}`);
+    } finally {
+      setJudging(false);
+    }
+  };
+
+  // PDF出力処理
+  const handleExportPDF = async () => {
+    try {
+      setExporting(true);
       
       const { supabase } = await import('@/lib/supabase/client');
       const { data: { session } } = await supabase.auth.getSession();
@@ -562,62 +730,44 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
         throw new Error('認証トークンが必要です');
       }
 
-      const updateData = {
-                  record_title: record.record_title,
-          record_description: record.record_description,
-          product_grade: record.product_grade,
-          container_serial_no: record.container_serial_no,
-          quantity: record.quantity,
-          dimension_drawing_no: record.dimension_drawing_no,
-          assembly_drawing_no: record.assembly_drawing_no,
-          inspection_date: record.inspection_date,
-          inspector_name: record.inspector_name,
-          status: record.status,
-          ocr_status: record.ocr_status,
-          dimension_result_abnormal: record.dimension_result_abnormal,
-          ndt_result_abnormal: record.ndt_result_abnormal,
-          appearance_result_abnormal: record.appearance_result_abnormal,
-          color_tone_result_abnormal: record.color_tone_result_abnormal,
-          // ミルシート・材料番号情報
-          shell_manufacturing_no: record.shell_manufacturing_no,
-          shell_material_spec: record.shell_material_spec,
-          shell_material_consistency: record.shell_material_consistency,
-          shell_flange_a_manufacturing_no: record.shell_flange_a_manufacturing_no,
-          shell_flange_a_material_spec: record.shell_flange_a_material_spec,
-          shell_flange_a_material_consistency: record.shell_flange_a_material_consistency,
-          shell_flange_b_manufacturing_no: record.shell_flange_b_manufacturing_no,
-          shell_flange_b_material_spec: record.shell_flange_b_material_spec,
-          shell_flange_b_material_consistency: record.shell_flange_b_material_consistency,
-          cover_ring_manufacturing_no: record.cover_ring_manufacturing_no,
-          cover_ring_material_spec: record.cover_ring_material_spec,
-          cover_ring_material_consistency: record.cover_ring_material_consistency,
-          updated_at: new Date().toISOString()
-      };
+      const response = await fetch(`/api/inspection-records/${record.id}/export-pdf`, {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${session.access_token}`,
+        },
+      });
 
-      const { data, error } = await supabase
-        .from('acceptance_inspection_records')
-        .update(updateData)
-        .eq('id', record.id)
-        .select()
-        .single();
-
-      if (error) {
-        throw new Error('保存に失敗しました');
+      if (!response.ok) {
+        throw new Error('PDF生成に失敗しました');
       }
 
-      setRecord(data as AcceptanceRecord);
-      setHasChanges(false);
-      onRecordUpdate(data as AcceptanceRecord);
-      
-      toast.success('受入検査記録表が更新されました');
+      // PDFファイルをダウンロード
+      const blob = await response.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `inspection_record_${record.record_title || record.id}_${new Date().toISOString().split('T')[0]}.pdf`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+
+      toast.success('PDFファイルをダウンロードしました');
 
     } catch (error: any) {
-      console.error('Save error:', error);
-      toast.error(`保存中にエラーが発生しました: ${error.message}`);
+      console.error('PDF出力エラー:', error);
+      toast.error(`PDF出力中にエラーが発生しました: ${error.message}`);
     } finally {
-      setLoading(false);
+      setExporting(false);
     }
   };
+
+  // メール作成処理
+  const handleCreateEmail = () => {
+    setShowEmailModal(true);
+  };
+
+
 
   // ステータス表示（修正版）
   const getStatusBadge = (status: string) => {
@@ -722,6 +872,57 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
               </>
             )}
           </Button>
+          
+          {/* AI審査ボタン */}
+          <Button
+            onClick={handleAIJudgment}
+            disabled={judging}
+            className="bg-blue-600 hover:bg-blue-700"
+          >
+            {judging ? (
+              <>
+                <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                AI審査中...
+              </>
+            ) : (
+              <>
+                <Brain className="h-4 w-4 mr-1" />
+                AI審査
+              </>
+            )}
+          </Button>
+          
+          {/* PDF出力ボタン - AI審査後に表示 */}
+          {aiJudgment?.canExportPDF && (
+            <Button
+              onClick={handleExportPDF}
+              disabled={exporting}
+              variant="outline"
+            >
+              {exporting ? (
+                <>
+                  <Loader2 className="h-4 w-4 mr-1 animate-spin" />
+                  出力中...
+                </>
+              ) : (
+                <>
+                  <FileText className="h-4 w-4 mr-1" />
+                  PDF出力
+                </>
+              )}
+            </Button>
+          )}
+          
+          {/* メール作成ボタン - PDF出力可能時に表示 */}
+          {aiJudgment?.canExportPDF && (
+            <Button
+              onClick={handleCreateEmail}
+              variant="outline"
+            >
+              <Mail className="h-4 w-4 mr-1" />
+              メール作成
+            </Button>
+          )}
         </div>
       </div>
 
@@ -729,6 +930,13 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
       <div className="flex-1 flex">
         {/* 左側: 受入検査記録表 */}
         <div className="w-1/2 p-4 border-r overflow-y-auto">
+          {/* AI判定結果表示 */}
+          {aiJudgment && (
+            <AIJudgmentCard 
+              judgment={aiJudgment} 
+              onDismiss={() => setAiJudgment(null)}
+            />
+          )}
           <Card>
             <CardHeader>
               <CardTitle className="text-lg flex items-center gap-2">
@@ -1098,6 +1306,18 @@ export function AcceptanceRecordDetail({ record: initialRecord, onBack, onRecord
         onClose={() => setShowDimensionDetail(false)}
         measurements={cachedOCRData?.measurements || []}
         fileName="OCR抽出データ"
+      />
+
+      {/* メールドラフト作成モーダル */}
+      <EmailDraftModal
+        isOpen={showEmailModal}
+        onClose={() => setShowEmailModal(false)}
+        recordId={record.id}
+        recordInfo={{
+          record_no: record.record_title || record.id,
+          product_name: record.product_name || '未設定',
+          judgment_status: aiJudgment?.status || 'incomplete'
+        }}
       />
     </div>
   );

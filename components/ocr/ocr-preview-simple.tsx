@@ -588,7 +588,7 @@ export function SimpleOCRPreview({ file, isOpen, onClose, onTransferToRecord }: 
                                 id="container_serial_no_text"
                                 value={editedData.container_serial_no_text || ''}
                                 onChange={(e) => updateEditedData('container_serial_no_text', e.target.value)}
-                                placeholder="例: 252296-252305"
+                                placeholder="例: 252296～252305"
                                 className="text-sm h-10"
                               />
                             </div>
