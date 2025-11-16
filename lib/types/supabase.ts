@@ -396,92 +396,29 @@ export type Database = {
         }
         Relationships: []
       }
-      mill_sheet_lists: {
+      companies: {
         Row: {
-          container_no: string | null
-          cover_ring_no: string | null
           created_at: string | null
+          description: string | null
           id: string
-          ocr_confidence_score: number | null
-          ocr_processing_status: string | null
-          raw_ocr_text: string | null
-          shell_flange_a_no: string | null
-          shell_flange_b_no: string | null
-          shell_no: string | null
-          source_file_id: string | null
+          name: string
+          slug: string
           updated_at: string | null
         }
         Insert: {
-          container_no?: string | null
-          cover_ring_no?: string | null
           created_at?: string | null
+          description?: string | null
           id?: string
-          ocr_confidence_score?: number | null
-          ocr_processing_status?: string | null
-          raw_ocr_text?: string | null
-          shell_flange_a_no?: string | null
-          shell_flange_b_no?: string | null
-          shell_no?: string | null
-          source_file_id?: string | null
+          name: string
+          slug: string
           updated_at?: string | null
         }
         Update: {
-          container_no?: string | null
-          cover_ring_no?: string | null
           created_at?: string | null
+          description?: string | null
           id?: string
-          ocr_confidence_score?: number | null
-          ocr_processing_status?: string | null
-          raw_ocr_text?: string | null
-          shell_flange_a_no?: string | null
-          shell_flange_b_no?: string | null
-          shell_no?: string | null
-          source_file_id?: string | null
-          updated_at?: string | null
-        }
-        Relationships: []
-      }
-      material_inspection_reports: {
-        Row: {
-          chemical_composition: Json | null
-          created_at: string | null
-          id: string
-          manufacturing_no: string | null
-          mechanical_properties: Json | null
-          ocr_confidence_score: number | null
-          ocr_processing_status: string | null
-          part_name: string | null
-          product_spec: string | null
-          raw_ocr_text: string | null
-          source_file_id: string | null
-          updated_at: string | null
-        }
-        Insert: {
-          chemical_composition?: Json | null
-          created_at?: string | null
-          id?: string
-          manufacturing_no?: string | null
-          mechanical_properties?: Json | null
-          ocr_confidence_score?: number | null
-          ocr_processing_status?: string | null
-          part_name?: string | null
-          product_spec?: string | null
-          raw_ocr_text?: string | null
-          source_file_id?: string | null
-          updated_at?: string | null
-        }
-        Update: {
-          chemical_composition?: Json | null
-          created_at?: string | null
-          id?: string
-          manufacturing_no?: string | null
-          mechanical_properties?: Json | null
-          ocr_confidence_score?: number | null
-          ocr_processing_status?: string | null
-          part_name?: string | null
-          product_spec?: string | null
-          raw_ocr_text?: string | null
-          source_file_id?: string | null
+          name?: string
+          slug?: string
           updated_at?: string | null
         }
         Relationships: []
@@ -544,7 +481,147 @@ export type Database = {
           source_file_id?: string | null
           updated_at?: string | null
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "inspection_reports_source_file_id_fkey"
+            columns: ["source_file_id"]
+            isOneToOne: false
+            referencedRelation: "uploaded_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      issue_attachments: {
+        Row: {
+          created_at: string | null
+          file_name: string
+          file_path: string
+          file_size: number | null
+          id: string
+          issue_id: string
+          mime_type: string | null
+          uploaded_by: string
+        }
+        Insert: {
+          created_at?: string | null
+          file_name: string
+          file_path: string
+          file_size?: number | null
+          id?: string
+          issue_id: string
+          mime_type?: string | null
+          uploaded_by: string
+        }
+        Update: {
+          created_at?: string | null
+          file_name?: string
+          file_path?: string
+          file_size?: number | null
+          id?: string
+          issue_id?: string
+          mime_type?: string | null
+          uploaded_by?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "issue_attachments_issue_id_fkey"
+            columns: ["issue_id"]
+            isOneToOne: false
+            referencedRelation: "issues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      issue_comments: {
+        Row: {
+          content: string
+          created_at: string | null
+          id: string
+          issue_id: string
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string | null
+          id?: string
+          issue_id: string
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          content?: string
+          created_at?: string | null
+          id?: string
+          issue_id?: string
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "issue_comments_issue_id_fkey"
+            columns: ["issue_id"]
+            isOneToOne: false
+            referencedRelation: "issues"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      issues: {
+        Row: {
+          assigned_to: string | null
+          category: Database["public"]["Enums"]["issue_category_enum"]
+          created_at: string | null
+          created_by: string
+          description: string | null
+          due_date: string | null
+          id: string
+          inspection_record_id: string | null
+          priority: Database["public"]["Enums"]["issue_priority_enum"]
+          resolved_at: string | null
+          status: Database["public"]["Enums"]["issue_status_enum"]
+          title: string
+          updated_at: string | null
+        }
+        Insert: {
+          assigned_to?: string | null
+          category?: Database["public"]["Enums"]["issue_category_enum"]
+          created_at?: string | null
+          created_by: string
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          inspection_record_id?: string | null
+          priority?: Database["public"]["Enums"]["issue_priority_enum"]
+          resolved_at?: string | null
+          status?: Database["public"]["Enums"]["issue_status_enum"]
+          title: string
+          updated_at?: string | null
+        }
+        Update: {
+          assigned_to?: string | null
+          category?: Database["public"]["Enums"]["issue_category_enum"]
+          created_at?: string | null
+          created_by?: string
+          description?: string | null
+          due_date?: string | null
+          id?: string
+          inspection_record_id?: string | null
+          priority?: Database["public"]["Enums"]["issue_priority_enum"]
+          resolved_at?: string | null
+          status?: Database["public"]["Enums"]["issue_status_enum"]
+          title?: string
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "issues_inspection_record_id_fkey"
+            columns: ["inspection_record_id"]
+            isOneToOne: false
+            referencedRelation: "acceptance_inspection_records"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       master_data: {
         Row: {
@@ -575,6 +652,236 @@ export type Database = {
           value?: string
         }
         Relationships: []
+      }
+      material_inspection_reports: {
+        Row: {
+          chemical_composition: Json | null
+          created_at: string | null
+          id: string
+          manufacturing_no: string | null
+          mechanical_properties: Json | null
+          ocr_confidence_score: number | null
+          ocr_processing_status: string | null
+          part_name: string | null
+          product_spec: string | null
+          raw_ocr_text: string | null
+          source_file_id: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          chemical_composition?: Json | null
+          created_at?: string | null
+          id?: string
+          manufacturing_no?: string | null
+          mechanical_properties?: Json | null
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          part_name?: string | null
+          product_spec?: string | null
+          raw_ocr_text?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          chemical_composition?: Json | null
+          created_at?: string | null
+          id?: string
+          manufacturing_no?: string | null
+          mechanical_properties?: Json | null
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          part_name?: string | null
+          product_spec?: string | null
+          raw_ocr_text?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "material_inspection_reports_source_file_id_fkey"
+            columns: ["source_file_id"]
+            isOneToOne: false
+            referencedRelation: "uploaded_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      mill_sheet_lists: {
+        Row: {
+          container_no: string | null
+          cover_ring_no: string | null
+          created_at: string | null
+          id: string
+          ocr_confidence_score: number | null
+          ocr_processing_status: string | null
+          raw_ocr_text: string | null
+          shell_flange_a_no: string | null
+          shell_flange_b_no: string | null
+          shell_no: string | null
+          source_file_id: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          container_no?: string | null
+          cover_ring_no?: string | null
+          created_at?: string | null
+          id?: string
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          raw_ocr_text?: string | null
+          shell_flange_a_no?: string | null
+          shell_flange_b_no?: string | null
+          shell_no?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          container_no?: string | null
+          cover_ring_no?: string | null
+          created_at?: string | null
+          id?: string
+          ocr_confidence_score?: number | null
+          ocr_processing_status?: string | null
+          raw_ocr_text?: string | null
+          shell_flange_a_no?: string | null
+          shell_flange_b_no?: string | null
+          shell_no?: string | null
+          source_file_id?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "mill_sheet_lists_source_file_id_fkey"
+            columns: ["source_file_id"]
+            isOneToOne: false
+            referencedRelation: "uploaded_files"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      participants: {
+        Row: {
+          company_id: string | null
+          created_at: string | null
+          department: string | null
+          id: string
+          name: string
+          position: string | null
+          role: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          id?: string
+          name: string
+          position?: string | null
+          role?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          id?: string
+          name?: string
+          position?: string | null
+          role?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "participants_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      system_config: {
+        Row: {
+          category: string
+          created_at: string | null
+          data_type: string
+          description: string | null
+          id: string
+          is_sensitive: boolean | null
+          key: string
+          updated_at: string | null
+          value: string
+        }
+        Insert: {
+          category: string
+          created_at?: string | null
+          data_type?: string
+          description?: string | null
+          id?: string
+          is_sensitive?: boolean | null
+          key: string
+          updated_at?: string | null
+          value: string
+        }
+        Update: {
+          category?: string
+          created_at?: string | null
+          data_type?: string
+          description?: string | null
+          id?: string
+          is_sensitive?: boolean | null
+          key?: string
+          updated_at?: string | null
+          value?: string
+        }
+        Relationships: []
+      }
+      themes: {
+        Row: {
+          background: string | null
+          category: string | null
+          company_id: string | null
+          created_at: string | null
+          description: string | null
+          id: string
+          name: string
+          purpose: string | null
+          refs: string | null
+          updated_at: string | null
+        }
+        Insert: {
+          background?: string | null
+          category?: string | null
+          company_id?: string | null
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          name: string
+          purpose?: string | null
+          refs?: string | null
+          updated_at?: string | null
+        }
+        Update: {
+          background?: string | null
+          category?: string | null
+          company_id?: string | null
+          created_at?: string | null
+          description?: string | null
+          id?: string
+          name?: string
+          purpose?: string | null
+          refs?: string | null
+          updated_at?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "themes_company_id_fkey"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       uploaded_files: {
         Row: {
@@ -639,6 +946,98 @@ export type Database = {
         }
         Relationships: []
       }
+      user_profiles: {
+        Row: {
+          company_id: string | null
+          created_at: string | null
+          department: string | null
+          display_name: string | null
+          email: string
+          id: string
+          is_active: boolean | null
+          last_login_at: string | null
+          role: string
+          updated_at: string | null
+          user_id: string
+        }
+        Insert: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          display_name?: string | null
+          email: string
+          id?: string
+          is_active?: boolean | null
+          last_login_at?: string | null
+          role?: string
+          updated_at?: string | null
+          user_id: string
+        }
+        Update: {
+          company_id?: string | null
+          created_at?: string | null
+          department?: string | null
+          display_name?: string | null
+          email?: string
+          id?: string
+          is_active?: boolean | null
+          last_login_at?: string | null
+          role?: string
+          updated_at?: string | null
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "fk_user_profiles_company"
+            columns: ["company_id"]
+            isOneToOne: false
+            referencedRelation: "companies"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      validation_rules: {
+        Row: {
+          actions: Json
+          conditions: Json
+          created_at: string | null
+          created_by: string | null
+          description: string | null
+          id: string
+          is_active: boolean | null
+          priority: number | null
+          rule_name: string
+          rule_type: string
+          updated_at: string | null
+        }
+        Insert: {
+          actions: Json
+          conditions: Json
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          priority?: number | null
+          rule_name: string
+          rule_type: string
+          updated_at?: string | null
+        }
+        Update: {
+          actions?: Json
+          conditions?: Json
+          created_at?: string | null
+          created_by?: string | null
+          description?: string | null
+          id?: string
+          is_active?: boolean | null
+          priority?: number | null
+          rule_name?: string
+          rule_type?: string
+          updated_at?: string | null
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
@@ -647,7 +1046,15 @@ export type Database = {
       [_ in never]: never
     }
     Enums: {
-      [_ in never]: never
+      issue_category_enum:
+        | "quality"
+        | "process"
+        | "equipment"
+        | "documentation"
+        | "safety"
+        | "other"
+      issue_priority_enum: "low" | "medium" | "high" | "critical"
+      issue_status_enum: "open" | "in_progress" | "resolved" | "closed"
     }
     CompositeTypes: {
       [_ in never]: never
@@ -738,8 +1145,53 @@ export type TablesUpdate<
       : never
     : never
 
+export type Enums<
+  DefaultSchemaEnumNameOrOptions extends
+    | keyof DefaultSchema["Enums"]
+    | { schema: keyof DatabaseWithoutInternals },
+  EnumName extends DefaultSchemaEnumNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"]
+    : never = never,
+> = DefaultSchemaEnumNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[DefaultSchemaEnumNameOrOptions["schema"]]["Enums"][EnumName]
+  : DefaultSchemaEnumNameOrOptions extends keyof DefaultSchema["Enums"]
+    ? DefaultSchema["Enums"][DefaultSchemaEnumNameOrOptions]
+    : never
+
+export type CompositeTypes<
+  PublicCompositeTypeNameOrOptions extends
+    | keyof DefaultSchema["CompositeTypes"]
+    | { schema: keyof DatabaseWithoutInternals },
+  CompositeTypeName extends PublicCompositeTypeNameOrOptions extends {
+    schema: keyof DatabaseWithoutInternals
+  }
+    ? keyof DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"]
+    : never = never,
+> = PublicCompositeTypeNameOrOptions extends {
+  schema: keyof DatabaseWithoutInternals
+}
+  ? DatabaseWithoutInternals[PublicCompositeTypeNameOrOptions["schema"]]["CompositeTypes"][CompositeTypeName]
+  : PublicCompositeTypeNameOrOptions extends keyof DefaultSchema["CompositeTypes"]
+    ? DefaultSchema["CompositeTypes"][PublicCompositeTypeNameOrOptions]
+    : never
+
 export const Constants = {
   public: {
-    Enums: {},
+    Enums: {
+      issue_category_enum: [
+        "quality",
+        "process",
+        "equipment",
+        "documentation",
+        "safety",
+        "other",
+      ],
+      issue_priority_enum: ["low", "medium", "high", "critical"],
+      issue_status_enum: ["open", "in_progress", "resolved", "closed"],
+    },
   },
 } as const

@@ -8,6 +8,7 @@ import { SidebarNavigation } from '../layout/sidebar-navigation';
 import { AcceptanceRecordDashboard } from '../inspection/acceptance-record-dashboard';
 import { AdminDashboard } from '@/components/admin/admin-dashboard';
 import { ManagementDashboard } from '../management/management-dashboard';
+import { IssueList } from '@/components/issues/issue-list';
 import { AcceptanceInspectionRecord } from '@/lib/types/database';
 import { useState } from 'react';
 
@@ -41,7 +42,7 @@ interface AcceptanceStandard {
 
 export default function Dashboard() {
   const { user, signOut } = useAuth();
-  const [currentView, setCurrentView] = useState<'inspection' | 'records' | 'management' | 'record-detail' | 'master-edit'>('inspection');
+  const [currentView, setCurrentView] = useState<'inspection' | 'records' | 'issues' | 'management' | 'record-detail' | 'master-edit'>('inspection');
   const [selectedRecord, setSelectedRecord] = useState<AcceptanceRecord | null>(null);
   const [selectedMaster, setSelectedMaster] = useState<AcceptanceStandard | null>(null);
 
@@ -218,6 +219,10 @@ export default function Dashboard() {
             onSelectRecord={(record) => handleSelectRecord(record as any)}
             onNewRecord={handleNewRecord}
           />
+        )}
+        
+        {currentView === 'issues' && (
+          <IssueList />
         )}
         
         {currentView === 'management' && (

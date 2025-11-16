@@ -10,7 +10,8 @@ import {
   LogOut,
   ChevronRight,
   Menu,
-  X
+  X,
+  AlertTriangle
 } from 'lucide-react';
 
 interface SidebarNavigationProps {
@@ -40,6 +41,12 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     label: '記録管理',
     icon: <FolderOpen className="h-5 w-5" />,
     description: '検査記録の一覧・検索・管理',
+  },
+  {
+    id: 'issues',
+    label: 'Issue管理',
+    icon: <AlertTriangle className="h-5 w-5" />,
+    description: '検査過程で発生した問題・課題の管理',
   },
   {
     id: 'management',
