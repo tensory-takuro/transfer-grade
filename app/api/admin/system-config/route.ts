@@ -16,7 +16,7 @@ export async function GET(request: NextRequest) {
         { key: 'max_file_size', value: '10MB', is_sensitive: false, data_type: 'string' }
       ],
       ai: [
-        { key: 'llm_model', value: 'gemini-2.0-flash', is_sensitive: false, data_type: 'string' },
+        { key: 'llm_model', value: 'gemini-2.5-flash', is_sensitive: false, data_type: 'string' },
         { key: 'validation_threshold', value: '0.8', is_sensitive: false, data_type: 'number' }
       ]
     };

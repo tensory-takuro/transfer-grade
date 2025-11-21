@@ -6,7 +6,7 @@ const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY!);
 
 // Vision-Pro モデルを使用（OCRに最適化）
 const model = genAI.getGenerativeModel({ 
-  model: "gemini-2.0-flash-exp",
+  model: "gemini-2.5-flash",
   generationConfig: {
     temperature: 0.1, // 精度重視
     topP: 0.8,
@@ -16,12 +16,12 @@ const model = genAI.getGenerativeModel({
 
 // 高速処理用のモデル（簡略化）
 const fastModel = genAI.getGenerativeModel({ 
-  model: "gemini-2.0-flash-exp",
+  model: "gemini-2.0-flash",
   generationConfig: {
     temperature: 0.0, // 最高精度
     topP: 0.7,
     topK: 20,
-    maxOutputTokens: 2048, // 出力を制限して高速化
+    maxOutputTokens: 4096, // 出力を拡張（JSONが途中で切れないように）
   }
 });
 
@@ -137,10 +137,21 @@ export async function extractStructuredDataDirectly(
 
     console.log('高速OCR処理開始:', fileName);
     
-    // 1回のAPI呼び出しで構造化データを直接取得
-    const result = await fastModel.generateContent([fastPrompt, imagePart]);
-    const response = await result.response;
-    const structuredResponse = response.text();
+    // 1回のAPI呼び出しで構造化データを直接取得（必要に応じて再試行）
+    const structuredResponse = await getFastModelResponse(
+      fastPrompt,
+      imagePart,
+      fileName
+    );
+    if (!structuredResponse) {
+      return await fallbackToStandardPipeline(
+        'Gemini fast model returned empty or blocked response',
+        fileBuffer,
+        mimeType,
+        fileName,
+        fileType
+      );
+    }
     
     const processingTime = Date.now() - startTime;
     console.log('高速OCR処理完了:', processingTime, 'ms');
@@ -153,9 +164,35 @@ export async function extractStructuredDataDirectly(
     cleanResponse = cleanResponse.replace(/```\s*$/g, '');
     cleanResponse = cleanResponse.trim();
     
-    console.log('高速OCR - クリーンアップ後のレスポンス:', cleanResponse.substring(0, 300) + '...');
+    console.log('高速OCR - レスポンス全体の長さ:', cleanResponse.length);
+    console.log('高速OCR - クリーンアップ後のレスポンス（最初の300文字）:', cleanResponse.substring(0, 300));
+    console.log('高速OCR - クリーンアップ後のレスポンス（最後の300文字）:', cleanResponse.substring(Math.max(0, cleanResponse.length - 300)));
     
-    const parsedData = JSON.parse(cleanResponse);
+    // JSONパース試行（エラーハンドリング強化）
+    if (!cleanResponse.startsWith('{') || !cleanResponse.endsWith('}')) {
+      console.warn('高速OCR - JSONフォーマットエラー: 開始または終了が不正。従来処理にフォールバックします。');
+      return await fallbackToStandardPipeline(
+        'Fast model returned invalid JSON format',
+        fileBuffer,
+        mimeType,
+        fileName,
+        fileType
+      );
+    }
+    
+    let parsedData: any;
+    try {
+      parsedData = JSON.parse(cleanResponse);
+    } catch (parseError) {
+      console.warn('高速OCR - JSON解析に失敗しました。従来処理にフォールバックします。', parseError);
+      return await fallbackToStandardPipeline(
+        'Fast model JSON parse failed',
+        fileBuffer,
+        mimeType,
+        fileName,
+        fileType
+      );
+    }
     
     // ファイル種別に応じた安全性チェックと最終データ生成
     const safeData: StructuredData = {
@@ -184,16 +221,69 @@ export async function extractStructuredDataDirectly(
 
   } catch (error) {
     console.error('高速OCR処理エラー:', error);
-    
-    // フォールバック: 従来の2段階処理（ファイルタイプ付き）
-    console.log('フォールバック: 従来処理に切り替え');
-    const ocrResult = await extractTextFromFile(fileBuffer, mimeType, fileName, fileType);
-    if (ocrResult.error) {
-      throw new Error(ocrResult.error);
-    }
-    
-    return await generateStructuredData(ocrResult.extractedText, fileType, fileName);
+    return await fallbackToStandardPipeline(
+      'Fast model threw an exception',
+      fileBuffer,
+      mimeType,
+      fileName,
+      fileType
+    );
   }
+}
+
+async function getFastModelResponse(
+  prompt: string,
+  imagePart: { inlineData: { data: string; mimeType: string } },
+  fileName: string,
+  retryCount = 1
+): Promise<string | null> {
+  let attempt = 0;
+  let lastResponseText: string | undefined;
+  let currentPrompt = prompt;
+
+  while (attempt <= retryCount) {
+    const promptLabel = attempt === 0 ? '初回' : `再試行${attempt}`;
+    console.log(`高速OCR - ${promptLabel}プロンプト送信開始:`, fileName);
+    
+    const result = await fastModel.generateContent([currentPrompt, imagePart]);
+    const response = await result.response;
+
+    if (response.promptFeedback?.blockReason) {
+      console.warn('高速OCR - 出力がブロックされました:', response.promptFeedback.blockReason);
+      console.warn('高速OCR - safetyRatings:', response.promptFeedback.safetyRatings);
+      return null;
+    }
+
+    lastResponseText = response.text()?.trim();
+    if (lastResponseText) {
+      return lastResponseText;
+    }
+
+    console.warn(`高速OCR - ${promptLabel}レスポンスが空でした。`);
+    attempt += 1;
+
+    if (attempt <= retryCount) {
+      currentPrompt = `${prompt}\n\n出力は必ず有効なJSONのみで返し、追加の説明やコードフェンスは不要です。`;
+    }
+  }
+
+  console.warn('高速OCR - すべての再試行で空のレスポンスでした。');
+  return lastResponseText ?? null;
+}
+
+async function fallbackToStandardPipeline(
+  reason: string,
+  fileBuffer: Buffer,
+  mimeType: string,
+  fileName: string,
+  fileType: 'inspection_report' | 'mill_sheet_list' | 'material_inspection_report'
+): Promise<StructuredData> {
+  console.warn('フォールバック: 従来処理に切り替えます。理由:', reason);
+  const ocrResult = await extractTextFromFile(fileBuffer, mimeType, fileName, fileType);
+  if (ocrResult.error) {
+    throw new Error(ocrResult.error);
+  }
+  return await generateStructuredData(ocrResult.extractedText, fileType, fileName);
 }
 
 /**

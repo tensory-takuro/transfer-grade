@@ -8,8 +8,8 @@ export function getGeminiLLMClient(): GenerativeModel {
   }
   if (!geminiLLMClient) {
     const genAI = new GoogleGenerativeAI(process.env.GEMINI_API_KEY);
-    // Gemini 2.0 Flash Experimental model for LLM tasks
-    geminiLLMClient = genAI.getGenerativeModel({ model: 'gemini-2.0-flash-exp' });
+    // Gemini 2.5 Flash model for LLM tasks
+    geminiLLMClient = genAI.getGenerativeModel({ model: 'gemini-2.5-flash' });
   }
   return geminiLLMClient;
 }

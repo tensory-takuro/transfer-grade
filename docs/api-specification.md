@@ -79,7 +79,7 @@ Authorization: Bearer <access_token>
     "ai": [
       {
         "key": "llm_model",
-        "value": "gemini-2.0-flash",
+        "value": "gemini-2.5-flash",
         "is_sensitive": false,
         "data_type": "string"
       }

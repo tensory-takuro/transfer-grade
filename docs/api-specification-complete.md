@@ -1258,7 +1258,7 @@ OCR照合・転記完了後の自動判定を実行します。
     "ai": [
       {
         "key": "llm_model",
-        "value": "gemini-2.0-flash-exp",
+        "value": "gemini-2.5-flash",
         "data_type": "string",
         "is_sensitive": false,
         "description": "使用するLLMモデル"
@@ -1670,6 +1670,8 @@ checkBatchStatus();
 - **レビュー日**: 2025年1月21日
 - **承認者**: システムアーキテクト
 - **次回レビュー予定**: 2025年4月21日
+
+
 
 
 

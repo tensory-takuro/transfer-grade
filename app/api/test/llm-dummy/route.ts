@@ -97,7 +97,7 @@ export async function POST() {
           'APIキーが正しいか確認してください',
           'Gemini API の利用制限に達していないか確認してください',
           'ネットワーク接続を確認してください',
-          'モデル名 "gemini-2.0-flash-exp" が利用可能か確認してください'
+          'モデル名 "gemini-2.5-flash" が利用可能か確認してください'
         ]
       }, { status: 500 });
     }
