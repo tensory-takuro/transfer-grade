@@ -4,11 +4,11 @@ import { createClient } from '@/lib/supabase/client';
 // Issue詳細取得API
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const supabase = createClient();
-    const { id } = params;
+    const { id } = await params;
 
     const { data: issue, error } = await supabase
       .from('issues')
@@ -53,11 +53,11 @@ export async function GET(
 // Issue更新API
 export async function PATCH(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const supabase = createClient();
-    const { id } = params;
+    const { id } = await params;
     const body = await request.json();
 
     // ステータスが resolved または closed に変更された場合、resolved_at を設定
@@ -107,11 +107,11 @@ export async function PATCH(
 // Issue削除API
 export async function DELETE(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const supabase = createClient();
-    const { id } = params;
+    const { id } = await params;
 
     const { error } = await supabase
       .from('issues')

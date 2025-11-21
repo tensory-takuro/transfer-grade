@@ -4,12 +4,13 @@ import { notFound, redirect } from 'next/navigation';
 import { Issue } from '@/lib/types/issues';
 
 interface EditIssuePageProps {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
 export default async function EditIssuePage({ params }: EditIssuePageProps) {
+  const resolvedParams = await params;
   const supabase = createClient();
   
   // 認証確認
@@ -28,7 +29,7 @@ export default async function EditIssuePage({ params }: EditIssuePageProps) {
       assigned_to_profile:user_profiles!issues_assigned_to_fkey(display_name, email),
       inspection_record:acceptance_inspection_records(record_title, status)
     `)
-    .eq('id', params.id)
+    .eq('id', resolvedParams.id)
     .single();
 
   if (error || !issue) {
@@ -47,25 +48,26 @@ export default async function EditIssuePage({ params }: EditIssuePageProps) {
                   ['admin', 'inspector'].includes(userProfile?.role || '');
 
   if (!canEdit) {
-    redirect(`/issues/${params.id}`);
+    redirect(`/issues/${resolvedParams.id}`);
   }
 
   return (
     <IssueForm 
-      issue={issue as Issue}
-      mode="edit" 
+      issue={issue as unknown as Issue}
+      mode="edit"  
       currentUserId={user.id}
     />
   );
 }
 
 export async function generateMetadata({ params }: EditIssuePageProps) {
+  const resolvedParams = await params;
   const supabase = createClient();
   
   const { data: issue } = await supabase
     .from('issues')
     .select('title')
-    .eq('id', params.id)
+    .eq('id', resolvedParams.id)
     .single();
 
   return {

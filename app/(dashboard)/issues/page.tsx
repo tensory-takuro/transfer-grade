@@ -1,6 +1,6 @@
 import { IssueList } from '@/components/issues/issue-list';
 import { createClient } from '@/lib/supabase/client';
-import { IssuesResponse } from '@/lib/types/issues';
+import { IssuesResponse, Issue } from '@/lib/types/issues';
 import { redirect } from 'next/navigation';
 
 export default async function IssuesPage() {
@@ -43,7 +43,7 @@ export default async function IssuesPage() {
       }
 
       return {
-        issues: issues || [],
+        issues: (issues as unknown as Issue[]) || [],
         pagination: {
           page: 1,
           limit: 20,

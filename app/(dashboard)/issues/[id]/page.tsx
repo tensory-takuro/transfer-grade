@@ -4,12 +4,13 @@ import { notFound, redirect } from 'next/navigation';
 import { Issue } from '@/lib/types/issues';
 
 interface IssuePageProps {
-  params: {
+  params: Promise<{
     id: string;
-  };
+  }>;
 }
 
 export default async function IssuePage({ params }: IssuePageProps) {
+  const resolvedParams = await params;
   const supabase = createClient();
   
   // 認証確認
@@ -33,7 +34,7 @@ export default async function IssuePage({ params }: IssuePageProps) {
       ),
       attachments:issue_attachments(*)
     `)
-    .eq('id', params.id)
+    .eq('id', resolvedParams.id)
     .single();
 
   if (error || !issue) {
@@ -55,7 +56,7 @@ export default async function IssuePage({ params }: IssuePageProps) {
 
   return (
     <IssueDetail 
-      issue={issue as Issue}
+      issue={issue as unknown as Issue}
       currentUserId={user.id}
       canEdit={canEdit}
       canDelete={canDelete}
@@ -64,12 +65,13 @@ export default async function IssuePage({ params }: IssuePageProps) {
 }
 
 export async function generateMetadata({ params }: IssuePageProps) {
+  const resolvedParams = await params;
   const supabase = createClient();
   
   const { data: issue } = await supabase
     .from('issues')
     .select('title')
-    .eq('id', params.id)
+    .eq('id', resolvedParams.id)
     .single();
 
   return {

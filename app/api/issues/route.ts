@@ -26,9 +26,9 @@ export async function GET(request: NextRequest) {
       .order('created_at', { ascending: false });
 
     // フィルタリング
-    if (status) query = query.eq('status', status);
-    if (priority) query = query.eq('priority', priority);
-    if (category) query = query.eq('category', category);
+    if (status) query = query.eq('status', status as any);
+    if (priority) query = query.eq('priority', priority as any);
+    if (category) query = query.eq('category', category as any);
     if (assigned_to) query = query.eq('assigned_to', assigned_to);
     if (created_by) query = query.eq('created_by', created_by);
     if (inspection_record_id) query = query.eq('inspection_record_id', inspection_record_id);

@@ -4,11 +4,11 @@ import { createClient } from '@/lib/supabase/client';
 // Issue コメント一覧取得・作成API
 export async function GET(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const supabase = createClient();
-    const { id: issueId } = params;
+    const { id: issueId } = await params;
 
     const { data: comments, error } = await supabase
       .from('issue_comments')
@@ -40,11 +40,11 @@ export async function GET(
 // Issue コメント作成API
 export async function POST(
   request: NextRequest,
-  { params }: { params: { id: string } }
+  { params }: { params: Promise<{ id: string }> }
 ) {
   try {
     const supabase = createClient();
-    const { id: issueId } = params;
+    const { id: issueId } = await params;
     const body = await request.json();
 
     // 必須フィールドの検証
